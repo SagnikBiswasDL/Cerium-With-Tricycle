@@ -184,11 +184,16 @@ class LayerNorm:
         return mult, add
 
     def emit(self, backend, ev, level):
+        xs = [ev.input(f"{self.name}_x{i}", level, ev.high) for i in range(self.rows)]
+        boot = None if self.fused else ev.input(f"{self.name}_var_boot", self.boot_level)
+        return self.emit_values(ev, xs, boot)
+
+    def emit_values(self, ev, xs, boot=None):
+        """LayerNorm of the high-scale blocks ``xs``; bootstraps the variance when ``boot`` is None."""
         n = self.features
         mult, add = self._map()
         ones = self._token_mask(1.0)
         hi, lo = ev.high, ev.low
-        xs = [ev.input(f"{self.name}_x{i}", level, hi) for i in range(self.rows)]
         diffs, variances = [], []
         for x in xs:
             s1 = sum_part1(ev, x, self.rotations, ones)
@@ -210,12 +215,9 @@ class LayerNorm:
         coalesced = variances[0]
         for v in variances[1:]:
             coalesced = ev.add(ev.rotate(coalesced, -TOKENS_PER_BLOCK), v)
-        out = {} if self.fused else {f"{self.name}_var": coalesced}
-
-        if self.fused:
+        out = {} if boot is None else {f"{self.name}_var": coalesced}
+        if boot is None:
             boot = ev.bootstrap(coalesced, self.boot_level, self.headroom)
-        else:
-            boot = ev.input(f"{self.name}_var_boot", self.boot_level)
         masks = [np.roll(ones, j * TOKENS_PER_BLOCK) for j in range(self.rows)]
         pieces = ev.chebyshev(boot, self._inv_sqrt_coeffs(), -1.0, 1.0, masks=masks, high=True)
         for j, piece in enumerate(pieces):

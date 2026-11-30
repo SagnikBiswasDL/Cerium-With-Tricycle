@@ -21,6 +21,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+# DSL bit count of the b33 bootstrap function's argument and result.
+BOOT_BITS = 56
+
 
 @dataclass(frozen=True)
 class Value:
@@ -80,11 +83,11 @@ class Evaluator:
         name = f"{self.prefix}_{tag}_{len(self.scalars)}"
         return name
 
-    def _scalar(self, tag, value, scale, level):
+    def _scalar(self, tag, value, scale, level, bits=None):
         name = self._name(tag)
         self.scalars[name] = (float(value), float(scale))
         self.levels[name] = level
-        return self.b.scalar(name, float(value), level, self._bits(scale))
+        return self.b.scalar(name, float(value), level, self._bits(scale) if bits is None else bits)
 
     @property
     def high(self):
@@ -140,10 +143,10 @@ class Evaluator:
         c = self._scalar("c", value, x.scale, x.level)
         return Value(self.b.add(x.handle, c), x.scale, x.level)
 
-    def mul_const(self, x, value, target_scale, primes=None):
+    def mul_const(self, x, value, target_scale, primes=None, bits=None):
         """``value * x``, rescaled by ``primes`` primes, at exactly ``target_scale``."""
         scale = target_scale * self.dropped(x.level, primes) / x.scale
-        c = self._scalar("k", value, scale, x.level)
+        c = self._scalar("k", value, scale, x.level, bits)
         self.counts["ct_scalar"] += 1
         return self.rescale(Value(self.b.mul(x.handle, c), x.scale * scale, x.level), primes)
 
@@ -166,25 +169,47 @@ class Evaluator:
         p = self.b.vector_plain(name, values, x.level, self._bits(x.scale))
         return Value(self.b.add(x.handle, p), x.scale, x.level)
 
-    def bootstrap(self, x, level, headroom=5):
-        """Refresh ``x`` to ``level`` limbs at the scale ``input`` gives that level.
+    def bootstrap(self, x, level, headroom=5, target=None):
+        """Refresh ``x`` to ``level`` limbs at scale ``target`` (default ``dropped(level)``).
 
         The bootstrap takes a 2-limb ciphertext and returns its message at the
         same numeric scale, so the input is brought to ``dropped(level) /
         2^headroom`` (the headroom keeps the message well below the first
-        modulus) and the output is multiplied by the exact integer
-        2^headroom without rescaling, as Cerium's BERT does.
+        modulus) by the fewest-prime rescale whose constant keeps 20 bits.
+        A 2-limb ``x`` already below ``dropped(2) / 8`` is taken as prepared
+        by its producer (whose rescale then replaces this one). The output is
+        multiplied by a scalar 1 encoded at ``target / input scale`` without
+        rescaling, as Cerium's BERT does with 2^headroom.
+
+        The bootstrap function takes and returns ``BOOT_BITS`` in the DSL's
+        bit counts whatever the numeric scale, so the constants on either side
+        are declared at the bit counts that meet it (a prepared input's
+        producer does the same).
         """
-        prime_bits = np.mean(np.log2(self.primes))
-        primes = max(1, int(round(np.log2(x.scale) / prime_bits)))
-        if x.level < 2 + primes:
-            raise ValueError(f"{self.prefix}: bootstrap input at level {x.level} is too low")
-        inner = self.dropped(level) / 2 ** headroom
-        y = self.mul_const(self.down(x, 2 + primes), 1.0, inner, primes)
+        if x.level == 2 and x.scale <= self.dropped(2) / 8:
+            y = x
+        else:
+            inner = self.dropped(level) / 2 ** headroom
+            for k in range(1, x.level - 1):
+                c = inner * self.dropped(2 + k, k) / x.scale
+                if c >= 2 ** 10:
+                    break
+            else:
+                raise ValueError(f"{self.prefix}: bootstrap input at level {x.level} is too low")
+            # A power-of-two constant encodes 1.0 exactly.
+            inner = 2.0 ** round(np.log2(c)) * x.scale / self.dropped(2 + k, k)
+            bits = BOOT_BITS + 28 * k - self._bits(x.scale)
+            y = self.mul_const(self.down(x, 2 + k), 1.0, inner, k, bits)
         h = self.b.bootstrap(y.handle, level)
         self.counts["bootstraps"] = self.counts.get("bootstraps", 0) + 1
-        c = self._scalar("bs", 1.0, 2 ** headroom, level)
-        return Value(self.b.mul(h, c), inner * 2 ** headroom, level)
+        target = self.dropped(level) if target is None else target
+        c = self._scalar("bs", 1.0, target / y.scale, level, self._bits(target) - BOOT_BITS)
+        return Value(self.b.mul(h, c), target, level)
+
+    def input_value(self, name, level, scale):
+        """A ciphertext input at an exact numeric ``scale`` (another program's output)."""
+        self.inputs[name] = scale
+        return Value(self.b.cipher(name, level, self._bits(scale)), scale, level)
 
     def rotate(self, x, k):
         self.counts["rotations"] = self.counts.get("rotations", 0) + (1 if k % len_slots(self) else 0)
