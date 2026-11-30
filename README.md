@@ -181,3 +181,52 @@ Still not done: GELU's bootstrap before FF2, the matmuls, and the two residual L
 To reproduce on the pod: `bash cerium_examples/tricycle_nonlinear/stage2.sh "lnf|layernorm:fused=1|2|13" "smf|softmax:fused=1,headroom=9|2|21"`, and for the staged kernels `bash cerium_examples/tricycle_nonlinear/stage2.sh "gelu|gelu:vector=4|2|19" "ln|layernorm|2|13" "sm|softmax|2|21"` (logs in `/workspace/cerium_work/logs/nonlinear`; the ones above are in `benchmarks/results/2026-11-23_h100_nonlinear`), and `CERIUM_BOOT_REFRESH=19 bash benchmarks/cerium_bench/run_bootstrap.sh <dir>` for the bootstrap.
 
 On a Runpod Pod (Ubuntu 24.04, x86_64), `cerium_examples/tricycle_matmul/bootstrap_pod.sh` builds Cerium at `6b48704` with `familiarization/pod/setup_pod.sh` and runs `run_pod.sh` for each shape; `run_base_split.sh` does BERT-Base.
+
+### One full BERT-Base encoder layer, encrypted end to end (H100)
+
+`tricycle/bert_layer.py` is layer 1 of the SST-2 BERT-Base checkpoint
+(`refs/bert-base-sst2`, real weights, Tricycle's 128-token benchmark text padded
+to 132 positions) as 8 CKKS stages: Q, K (+ reshape), V (+ reshape), softmax,
+softmax @ V + attention output + LayerNorm 1, FF1 + GELU (two halves), FF2 +
+LayerNorm 2. All plaintext weights do not fit in one 80 GB program, so each
+stage is its own Cerium program (`cerium_examples/tricycle_layer`); the runner
+encrypts the input once and hands each stage's ciphertext outputs to the next
+without decrypting. The products use real (not complex-packed) blocks, so they
+do the full work of the layer; the earlier matmul comparison above used
+Tricycle's complex-packed shapes with real arithmetic, i.e. about half the work
+for QKV, attention and FF. 46 bootstraps per layer (Cerium BERT's b33 function).
+
+```
+python -m tricycle.export_bert_layer refs/bert-base-sst2 TEXT data/bert_base_sst2_layer1.npz 1
+python -m tricycle.bert_layer data/bert_base_sst2_layer1.npz data/bert_layer_meta.json  # NumPy run
+bash cerium_examples/tricycle_layer/run_pod.sh compile q k v softmax pv ff1a ff1b ff2
+bash cerium_examples/tricycle_layer/run_pod.sh run
+```
+
+Measured on one H100 80 GB (driver 595.112.07), warm median of 10 runs per
+stage after 2 warmups; key and plaintext generation (86-207 s per stage) is
+offline and not included. Log: `benchmarks/results/bert_layer/run_all.log`.
+
+| Stage | ms | max error vs NumPy program |
+| --- | --- | --- |
+| Q | 60.0 | 2.9e-6 |
+| K + reshape | 71.7 | 2.9e-5 |
+| V + reshape | 39.3 | 1.2e-5 |
+| softmax (24 bootstraps) | 664.5 | 1.1e-2 (values up to 7.7) |
+| softmax @ V, attention output, LayerNorm 1 (13 bootstraps) | 411.7 | 4.5e-2 (values up to 6.1) |
+| FF1 + GELU, columns 0-1 | 162.6 | 1.0e-1 |
+| FF1 + GELU, columns 2-3 | 162.7 | 1.1e-1 |
+| FF2, LayerNorm 2 (9 bootstraps) | 335.1 | 8.2e-2 (values up to 0.96) |
+| **layer** | **1907.5** | |
+
+For comparison, Cerium's own BERT-Base layer measured 3.2-3.4 s on the same
+GPU type (above). Accuracy is not yet at the level of the timing: the NumPy
+execution of the same program (no CKKS noise) matches PyTorch to 1.0e-2 max /
+1.3e-3 mean, but the encrypted output differs from PyTorch by 0.82 max / 0.098
+mean (|y| up to 9.6). A NumPy sensitivity check attributes this to the softmax
+exponentials: noise of 3e-3 on them reproduces the observed 0.043 error after
+LayerNorm 1, while modeled bootstrap noise at the other sites gives at most
+5e-3. Their bootstrap sits before the last five squarings of
+`(1 + x/256)^256`, which multiply its relative error by 32. Next step: move that
+bootstrap later (needs two more levels before it) or bootstrap the
+exponentials a second time.

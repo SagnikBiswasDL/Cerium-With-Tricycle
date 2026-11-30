@@ -14,6 +14,7 @@ TRICYCLE_LAYER_STAGES limits the run to a prefix of the stages (comma list).
 import gc
 import os
 import random
+import shutil
 import time
 
 import numpy as np
@@ -112,6 +113,13 @@ def main(gpus):
         ciphertexts.update(outputs)
         del functions, program, inputs, outputs
         gc.collect()
+        # Serialized plaintexts and keys of every stage together would fill the volume.
+        for function_dir in compiled.iterdir():
+            for generated in (*function_dir.glob("plaintexts*"), *function_dir.glob("evalkeys*")):
+                if generated.is_dir():
+                    shutil.rmtree(generated)
+                else:
+                    generated.unlink()
 
     total = sum(t for _, t, _ in summary)
     print("stage times (warm median, ms): "
