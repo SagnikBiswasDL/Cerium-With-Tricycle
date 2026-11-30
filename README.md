@@ -223,10 +223,12 @@ For comparison, Cerium's own BERT-Base layer measured 3.2-3.4 s on the same
 GPU type (above). Accuracy is not yet at the level of the timing: the NumPy
 execution of the same program (no CKKS noise) matches PyTorch to 1.0e-2 max /
 1.3e-3 mean, but the encrypted output differs from PyTorch by 0.82 max / 0.098
-mean (|y| up to 9.6). A NumPy sensitivity check attributes this to the softmax
-exponentials: noise of 3e-3 on them reproduces the observed 0.043 error after
-LayerNorm 1, while modeled bootstrap noise at the other sites gives at most
-5e-3. Their bootstrap sits before the last five squarings of
-`(1 + x/256)^256`, which multiply its relative error by 32. Next step: move that
-bootstrap later (needs two more levels before it) or bootstrap the
-exponentials a second time.
+mean (|y| up to 9.6). The error is not yet attributed. A NumPy check
+suggested the softmax exponentials (their bootstrap precedes the last
+squarings of `(1 + x/256)^256`), but a run that bootstrapped the scores and
+moved that bootstrap after 5 of the 8 squarings (62 bootstraps, 2288 ms,
+`benchmarks/results/bert_layer/run_scores_bootstrapped.log`) left the error of
+the softmax @ V / LayerNorm 1 stage unchanged (4.6e-2) and the layer output at
+0.62 max / 0.097 mean, so the main source is inside that stage (its PV,
+LayerNorm-variance and output bootstraps are the candidates). Measuring each
+bootstrap site's error on the GPU is the next step.
