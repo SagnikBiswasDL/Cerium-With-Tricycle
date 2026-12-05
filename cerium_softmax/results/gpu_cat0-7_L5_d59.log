@@ -1,0 +1,142 @@
+05:41:28
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 13.3.0
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+sim build + constants: 6.4 s; 354 constants
+[INFO][/home/ubuntu/Cerium/cerium/runtime/io/generator.cpp:613][IOGenerator]: Generating Plaintext Inputs:tsm_outputs/compiled/main_tsm/program_inputs
+keys + plaintexts: 1.1 s
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:208][Program]: Making CeriumFunction: main_tsm: vregs=2048 bcus=128 num_gpus_compiled=1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:208][Program]: Making CeriumFunction: bootstrap_32K_35lvl_t1_vec_1: vregs=4096 bcus=128 num_gpus_compiled=1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:261][Program]: [0]: Allocating Register File Memory: size = 6144 vregs
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:265][Program]: [0]: Allocating BCUs: size = 256 bcus
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:291][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Generating Inputs
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:291][CeriumFunction:main_tsm]: Generating Inputs
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:729][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Copying Inputs to Device
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:887][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Launching Threadfn 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:1098][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Calculating Remapable Size for tid: 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:1133][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Calculated Remapable Size for tid: 0 size: 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:729][CeriumFunction:main_tsm]: Copying Inputs to Device
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:887][CeriumFunction:main_tsm]: Launching Threadfn 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:1098][CeriumFunction:main_tsm]: Calculating Remapable Size for tid: 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:1133][CeriumFunction:main_tsm]: Calculated Remapable Size for tid: 0 size: 0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:427][Program]: bootstrap_32K_35lvl_t1_vec_1: Create Cudagraph = True
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:679][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Created Register File:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:681][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Created BCU Units:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function.cpp:640][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Creating Evaluators
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function.cpp:650][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Creating Evaluators
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:684][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Creating Graphs:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:687][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Created Graphs:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:689][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Loaded Function Map:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:699][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Creating Cuda Graphs tid:0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1095][CeriumFunction:bootstrap_32K_35lvl_t1_vec_1]: Completed CUDA Graph Creation:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:427][Program]: main_tsm: Create Cudagraph = True
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:679][CeriumFunction:main_tsm]: Created Register File:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:681][CeriumFunction:main_tsm]: Created BCU Units:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function.cpp:640][CeriumFunction:main_tsm]: Creating Evaluators
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function.cpp:650][CeriumFunction:main_tsm]: Creating Evaluators
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:684][CeriumFunction:main_tsm]: Creating Graphs:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:687][CeriumFunction:main_tsm]: Created Graphs:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:689][CeriumFunction:main_tsm]: Loaded Function Map:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:699][CeriumFunction:main_tsm]: Creating Cuda Graphs tid:0
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:946][CeriumFunction:main_tsm]: [0]: Function Name: bootstrap_32K_35lvl_t1_vec_1
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1095][CeriumFunction:main_tsm]: Completed CUDA Graph Creation:
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/program.cpp:438][Program]: Returning CeriumFunctions
+[INFO][/home/ubuntu/Cerium/cerium/runtime/io/generator.cpp:299][IOGenerator]: Generating Ciphertexts:tsm_outputs/compiled/main_tsm/program_inputs
+load program + encrypt: 10.9 s
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:961][CeriumFunction:main_tsm]: Copying Ciphertext Inputs To GPU
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1120][CeriumFunction:main_tsm]: Launching Cuda Graphs
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 643 milliseconds
+Average Execution Time = 643 milliseconds
+------------------------------------------------------
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:961][CeriumFunction:main_tsm]: Copying Ciphertext Inputs To GPU
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1120][CeriumFunction:main_tsm]: Launching Cuda Graphs
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 641 milliseconds
+Average Execution Time = 641 milliseconds
+------------------------------------------------------
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:961][CeriumFunction:main_tsm]: Copying Ciphertext Inputs To GPU
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1120][CeriumFunction:main_tsm]: Launching Cuda Graphs
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 642 milliseconds
+Average Execution Time = 642 milliseconds
+------------------------------------------------------
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:961][CeriumFunction:main_tsm]: Copying Ciphertext Inputs To GPU
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1120][CeriumFunction:main_tsm]: Launching Cuda Graphs
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 641 milliseconds
+Average Execution Time = 641 milliseconds
+------------------------------------------------------
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_io.cpp:961][CeriumFunction:main_tsm]: Copying Ciphertext Inputs To GPU
+[INFO][/home/ubuntu/Cerium/cerium/runtime/execution/function_execution.cpp:1120][CeriumFunction:main_tsm]: Launching Cuda Graphs
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 641 milliseconds
+Average Execution Time = 641 milliseconds
+------------------------------------------------------
+s_q0k0                 max|sim|  9.505e-01  max|gpu - sim|  7.883e-04  log2 scale 55.511
+s_q0k1                 max|sim|  8.923e-01  max|gpu - sim|  3.319e-04  log2 scale 55.511
+s_q0k2                 max|sim|  1.629e-01  max|gpu - sim|  3.071e-04  log2 scale 55.511
+s_q0k3                 max|sim|  9.927e-01  max|gpu - sim|  3.117e-03  log2 scale 55.511
+s_q1k0                 max|sim|  3.454e-01  max|gpu - sim|  5.755e-04  log2 scale 55.511
+s_q1k1                 max|sim|  9.898e-01  max|gpu - sim|  1.673e-03  log2 scale 55.511
+s_q1k2                 max|sim|  2.993e-01  max|gpu - sim|  5.419e-04  log2 scale 55.511
+s_q1k3                 max|sim|  9.931e-01  max|gpu - sim|  2.386e-03  log2 scale 55.511
+s_q2k0                 max|sim|  1.422e-01  max|gpu - sim|  6.035e-04  log2 scale 55.511
+s_q2k1                 max|sim|  3.423e-01  max|gpu - sim|  1.975e-03  log2 scale 55.511
+s_q2k2                 max|sim|  9.226e-01  max|gpu - sim|  1.402e-03  log2 scale 55.511
+s_q2k3                 max|sim|  9.847e-01  max|gpu - sim|  3.371e-03  log2 scale 55.511
+s_q3k0                 max|sim|  8.853e-02  max|gpu - sim|  5.303e-04  log2 scale 55.511
+s_q3k1                 max|sim|  5.923e-02  max|gpu - sim|  4.009e-04  log2 scale 55.511
+s_q3k2                 max|sim|  9.550e-01  max|gpu - sim|  1.041e-03  log2 scale 55.511
+s_q3k3                 max|sim|  9.960e-01  max|gpu - sim|  3.631e-03  log2 scale 55.511
+{
+ "max_err_vs_design": 0.0036310082364903185,
+ "max_err_vs_exact": 0.022881178091195165,
+ "row_sum_err_max": 0.00976403705658102,
+ "pad_max": 1.779198569799618e-08,
+ "argmax_agree": 0.9993112947658402,
+ "case": "cat0-7_L5_d59.npz",
+ "run_seconds": [
+  0.6944477558135986,
+  0.6971461772918701,
+  0.6612393856048584,
+  0.6939539909362793,
+  0.6605691909790039
+ ],
+ "bootstraps": {
+  "b35_2": 12
+ },
+ "sim_max_err_vs_design": 1.1546319456101628e-14,
+ "max_err_vs_sim": 0.003631008236493428
+}
+EXIT 0
+2026/12/05 05:41:52.326, 15777 MiB
+05:41:54

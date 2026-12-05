@@ -1,0 +1,104 @@
+{
+ "runs": 2,
+ "total_kernel_ms_per_run": 10269.1584375,
+ "functions": [
+  {
+   "function": "bootstrap_32K_35lvl_t1_vec_1",
+   "ms_per_run": 3222.1120545,
+   "share": 0.3137659306855932,
+   "calls_per_run": 65.0,
+   "ms_per_call": 49.57095468461538
+  },
+  {
+   "function": "matmul_ct128x128_ct128x128_transpose",
+   "ms_per_run": 2154.8865805,
+   "share": 0.20984062069107598,
+   "calls_per_run": 6.0,
+   "ms_per_call": 359.1477634166667
+  },
+  {
+   "function": "bootstrap_32K_33lvl_t1",
+   "ms_per_run": 1165.880473,
+   "share": 0.11353223149645265,
+   "calls_per_run": 18.0,
+   "ms_per_call": 64.77113738888889
+  },
+  {
+   "function": "gelu_vec",
+   "ms_per_run": 737.9697205,
+   "share": 0.07186272614172041,
+   "calls_per_run": 6.0,
+   "ms_per_call": 122.99495341666666
+  },
+  {
+   "function": "attention_qkv_1gpu",
+   "ms_per_run": 709.483648,
+   "share": 0.069088781940414,
+   "calls_per_run": 1.0,
+   "ms_per_call": 709.483648
+  },
+  {
+   "function": "ffn_down_1gpu",
+   "ms_per_run": 612.100495,
+   "share": 0.05960571148311295,
+   "calls_per_run": 1.0,
+   "ms_per_call": 612.100495
+  },
+  {
+   "function": "ffn_up_1gpu",
+   "ms_per_run": 608.9144545,
+   "share": 0.05929545816300003,
+   "calls_per_run": 1.0,
+   "ms_per_call": 608.9144545
+  },
+  {
+   "function": "softmax_128x128_vec",
+   "ms_per_run": 479.5423755,
+   "share": 0.04669733926286012,
+   "calls_per_run": 3.0,
+   "ms_per_call": 159.8474585
+  },
+  {
+   "function": "matmul_ct128x128_ct128x128",
+   "ms_per_run": 397.4449695,
+   "share": 0.03870277899780432,
+   "calls_per_run": 6.0,
+   "ms_per_call": 66.24082825
+  },
+  {
+   "function": "attention_o_1gpu",
+   "ms_per_run": 157.099689,
+   "share": 0.015298204809686968,
+   "calls_per_run": 1.0,
+   "ms_per_call": 157.099689
+  },
+  {
+   "function": "layernorm_att_1gpu",
+   "ms_per_run": 11.5923555,
+   "share": 0.0011288515578519137,
+   "calls_per_run": 1.0,
+   "ms_per_call": 11.5923555
+  },
+  {
+   "function": "layernorm_ffn_1gpu",
+   "ms_per_run": 11.478581,
+   "share": 0.0011177723150208238,
+   "calls_per_run": 1.0,
+   "ms_per_call": 11.478581
+  },
+  {
+   "function": "main_1gpu_1",
+   "ms_per_run": 0.646257,
+   "share": 6.293183652129235e-05,
+   "calls_per_run": 1.0,
+   "ms_per_call": 0.646257
+  },
+  {
+   "function": "Runtime",
+   "ms_per_run": 0.006784,
+   "share": 6.606188853048359e-07,
+   "calls_per_run": 6.0,
+   "ms_per_call": 0.0011306666666666668
+  }
+ ]
+}

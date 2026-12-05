@@ -1,0 +1,79 @@
+[
+ {
+  "v": 1,
+  "outlier_err": 0.00010983591216895405,
+  "others_max_err_a": 0.00030106890728839875,
+  "others_max_err_b": 0.0002536827057157409,
+  "others_median_err_a": 3.469395303706824e-05
+ },
+ {
+  "v": 2,
+  "outlier_err": 4.5840860509738235e-06,
+  "others_max_err_a": 0.00018378705469832002,
+  "others_max_err_b": 0.00023343726111080265,
+  "others_median_err_a": 2.1788668516098397e-05
+ },
+ {
+  "v": 4,
+  "outlier_err": 1.3549285466929462e-05,
+  "others_max_err_a": 0.00020006312709180962,
+  "others_max_err_b": 0.0002648475364583902,
+  "others_median_err_a": 2.1196824505520517e-05
+ },
+ {
+  "v": 8,
+  "outlier_err": 4.602220632232701e-05,
+  "others_max_err_a": 0.00020833069507475432,
+  "others_max_err_b": 0.000215588676744094,
+  "others_median_err_a": 2.275621270489414e-05
+ },
+ {
+  "v": 16,
+  "outlier_err": 1.2819363352178925e-05,
+  "others_max_err_a": 0.0002177911414431022,
+  "others_max_err_b": 0.00021452125319240678,
+  "others_median_err_a": 3.4716695092251726e-05
+ },
+ {
+  "v": 64,
+  "outlier_err": 1.6434786388686007e-05,
+  "others_max_err_a": 0.00023427879820367425,
+  "others_max_err_b": 0.0002309863541345436,
+  "others_median_err_a": 3.0877756686864544e-05
+ },
+ {
+  "v": 256,
+  "outlier_err": 3.558796151992283e-06,
+  "others_max_err_a": 0.0003013382980612822,
+  "others_max_err_b": 0.0002142677145406946,
+  "others_median_err_a": 4.771860746149992e-05
+ },
+ {
+  "v": 1024,
+  "outlier_err": 5.947724093857687e-05,
+  "others_max_err_a": 0.0002749705352367293,
+  "others_max_err_b": 0.0003107505394167598,
+  "others_median_err_a": 3.052247339246916e-05
+ },
+ {
+  "v": 4096,
+  "outlier_err": 0.00014178270612319466,
+  "others_max_err_a": 0.0006633847024313244,
+  "others_max_err_b": 0.0005443248670636835,
+  "others_median_err_a": 2.7567737431177797e-05
+ },
+ {
+  "v": 16384,
+  "outlier_err": 0.00042046366434078664,
+  "others_max_err_a": 0.002613123041653731,
+  "others_max_err_b": 0.0022090550055607894,
+  "others_median_err_a": 3.0775284258655056e-05
+ },
+ {
+  "v": 65536,
+  "outlier_err": 0.021759076378657483,
+  "others_max_err_a": 0.01057064735648705,
+  "others_max_err_b": 0.008794546304672135,
+  "others_median_err_a": 4.8727925917424475e-05
+ }
+]

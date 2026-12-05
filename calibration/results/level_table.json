@@ -1,0 +1,145 @@
+{
+ "sentence": 1,
+ "layer": 5,
+ "n_tokens": 10,
+ "cerium_native": {
+  "inverse_sqrt2_b35_per_ct": 3,
+  "inverse_sqrt2_out_level": 11,
+  "per_call": {
+   "b35_2": 8,
+   "b35": 8
+  },
+  "per_layer": {
+   "b35_2": 24,
+   "b35": 24
+  },
+  "ciphertexts_refreshed_per_layer": 72
+ },
+ "lawrence_deg119": {
+  "degree": 119,
+  "bootstraps": {
+   "b35_2": 10,
+   "b33": 4
+  },
+  "events": [
+   [
+    "exp square 4",
+    "b35_2",
+    4
+   ],
+   [
+    "stage 1 before poly",
+    "b33",
+    2
+   ],
+   [
+    "stage 1 after poly",
+    "b35_2",
+    1
+   ],
+   [
+    "stage 2 square for sum",
+    "b35_2",
+    4
+   ],
+   [
+    "stage 2 before poly",
+    "b33",
+    2
+   ],
+   [
+    "stage 2 after poly",
+    "b35_2",
+    1
+   ]
+  ],
+  "output_level": 10,
+  "max_abs_err_vs_plaintext_design": 4.107825191113079e-15,
+  "max_abs_err_vs_exact_softmax": 0.011379309962635142,
+  "bootstrap_input_max": 1.0481025417167753,
+  "rotation_keys": 27,
+  "full_plaintexts": 13,
+  "ct_mults": 300
+ },
+ "lawrence_deg59": {
+  "degree": 59,
+  "bootstraps": {
+   "b35_2": 12
+  },
+  "events": [
+   [
+    "exp square 4",
+    "b35_2",
+    4
+   ],
+   [
+    "stage 1 before poly",
+    "b35_2",
+    1
+   ],
+   [
+    "stage 1 after poly",
+    "b35_2",
+    1
+   ],
+   [
+    "stage 2 square for sum",
+    "b35_2",
+    4
+   ],
+   [
+    "stage 2 before poly",
+    "b35_2",
+    1
+   ],
+   [
+    "stage 2 after poly",
+    "b35_2",
+    1
+   ]
+  ],
+  "output_level": 10,
+  "max_abs_err_vs_plaintext_design": 0.0002626176887271514,
+  "max_abs_err_vs_exact_softmax": 0.011622886878557614,
+  "bootstrap_input_max": 1.0481025417167753,
+  "rotation_keys": 27,
+  "full_plaintexts": 13,
+  "ct_mults": 272
+ },
+ "lawrence_reciprocal_deg119_L12": {
+  "degree": 119,
+  "bootstraps": {
+   "b35_2": 9,
+   "b33": 2
+  },
+  "events": [
+   [
+    "exp square 4",
+    "b35_2",
+    4
+   ],
+   [
+    "square 8",
+    "b35_2",
+    4
+   ],
+   [
+    "stage 1 before poly",
+    "b33",
+    2
+   ],
+   [
+    "stage 1 after poly",
+    "b35_2",
+    1
+   ]
+  ],
+  "output_level": 10,
+  "max_abs_err_vs_plaintext_design": 3.099742684753437e-13,
+  "max_abs_err_vs_exact_softmax": 2.988170191568776,
+  "bootstrap_input_max": 12710.426829271488,
+  "rotation_keys": 20,
+  "full_plaintexts": 11,
+  "ct_mults": 208
+ }
+}

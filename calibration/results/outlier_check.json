@@ -1,0 +1,28 @@
+{
+ "n": 872,
+ "sentences_any_row_out_of_range (|t| > 1)": 2,
+ "sentences_den_bootstrap_over_bound (|t| > 2)": 0,
+ "sentences_poly_bootstrap_over_bound (|p| > 2)": 0,
+ "max_p_in_range_sentences": 0.9866713921843563,
+ "max_t_quantiles": {
+  "0.5": 0.9861503357763652,
+  "0.99": 0.9917209056483127,
+  "1.0": 1.0053302717990127
+ },
+ "out_of_range": [
+  {
+   "i": 315,
+   "half": "odd",
+   "max_t": 1.0053302717990127,
+   "max_p": 1.4849121574199833,
+   "where": "L10 stage 1"
+  },
+  {
+   "i": 601,
+   "half": "odd",
+   "max_t": 1.0008227792416495,
+   "max_p": 1.0201745915077598,
+   "where": "L2 stage 1"
+  }
+ ]
+}
