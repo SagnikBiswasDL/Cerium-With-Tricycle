@@ -20,9 +20,12 @@ are times 0.1, FF1 maps each feature onto [-1, 1] over its GELU interval
 layer output is ``0.1 y``.
 
 Non-linear layers: ours (``tricycle/sst2.py``, configured per layer by
-``tricycle/sst2_config.json``): LayerNorm and GELU per-layer, degree 59, PAD
-rows zeroed. The layer index and the number of real tokens come from the
-weights file (``layer``, ``n_tokens``; defaults 1 and 132).
+``tricycle/sst2_config.json``): Lawrence's softmax (outputs the probabilities,
+so softmax @ V needs no reciprocal), LayerNorm and two-group GELU, degree 59.
+PAD tokens: q/k/v biases and LayerNorm outputs are 0 on PAD rows, and PAD
+keys get no softmax weight. The layer index and the number of real tokens
+come from the weights file (``layer``, ``n_tokens``; defaults 1 and 132).
+Bootstraps per layer: 48 (49 with LayerNorm 2's Newton step, 58 on layer 3).
 
 Usage: python -m tricycle.bert_layer WEIGHTS.npz [META.json]
 """
@@ -44,14 +47,8 @@ from tricycle.kernels import (
     mask_plaintexts,
 )
 from tricycle.matmul import ct_ct_plan, ct_pt_plan, pt_ct_plan, put_encoded
-from tricycle.nonlinear import chebyshev_fit, gelu, layer_norm, softmax
+from tricycle.nonlinear import gelu, layer_norm, softmax
 from tricycle import sst2
-from tricycle.nonlinear_kernels import (
-    SCORE_SLOTS,
-    Softmax,
-    score_mask,
-    sum_keys,
-)
 from tricycle.poly import BOOT_BITS, Evaluator, Value
 
 SLOTS = 1 << 15
@@ -60,7 +57,7 @@ HALVES, FF_BLOCKS, HIDDEN, HEAD_DIM, HALF = 2, 4, 768, 64, 32
 LIMBS, TOP = 2, 19
 # Headroom (bits below the bootstrap's first modulus) per bootstrap site; one
 # more bit per doubling of the largest |value| going in.
-HEADROOM = {"e": 9, "d": 9, "r": 9, "pv": 15, "ln": 5, "y1": 12, "ff2": 12, "y2": 9}
+HEADROOM = {"pv": 11, "ln": 5, "y1": 12, "ff2": 12, "y2": 9}
 
 
 @cache
@@ -108,8 +105,11 @@ def _head_weight(w, h, factor):
     return b
 
 
-def _head_bias(bias, h):
-    return put_encoded(head_block(np.tile(bias, (ROWS * TOKENS, 1)), 0, h), SLOTS)
+def _head_bias(bias, h, n_tokens=ROWS * TOKENS):
+    """Per row block: the bias on real token rows, 0 on PAD rows (whose x is 0),
+    so PAD queries and keys score exactly 0."""
+    m = np.tile(bias, (ROWS * TOKENS, 1)) * (np.arange(ROWS * TOKENS) < n_tokens)[:, None]
+    return [put_encoded(head_block(m, i, h), SLOTS) for i in range(ROWS)]
 
 
 def _hidden_bias(bias):
@@ -126,12 +126,13 @@ class LayerWeights:
         self.layer = int(r["layer"]) if "layer" in r else 1
         self.n_tokens = int(r["n_tokens"]) if "n_tokens" in r else ROWS * TOKENS
         self.gelu = sst2.Gelu(self.layer)
+        self.softmax = sst2.Softmax(self.layer, self.n_tokens)
         self.wq = [_head_weight(r["wq"], h, 10.0) for h in range(HALVES)]
         self.wk = [_head_weight(r["wk"], h, 10.0) for h in range(HALVES)]
         self.wv = [_head_weight(r["wv"], h, 10.0) for h in range(HALVES)]
-        self.bq = [_head_bias(r["bq"], h) for h in range(HALVES)]
-        self.bk = [_head_bias(r["bk"], h) for h in range(HALVES)]
-        self.bv = [_head_bias(r["bv"], h) for h in range(HALVES)]
+        self.bq = [_head_bias(r["bq"], h, self.n_tokens) for h in range(HALVES)]
+        self.bk = [_head_bias(r["bk"], h, self.n_tokens) for h in range(HALVES)]
+        self.bv = [_head_bias(r["bv"], h, self.n_tokens) for h in range(HALVES)]
         self.pad = np.zeros((1, KEYS, TOKENS))
         self.pad[0, np.arange(TOKENS), np.arange(TOKENS)] = 1.0
         self.wo = []
@@ -285,14 +286,14 @@ def hi_scale(ev, level):
 def stage_q(ev, w, v):
     xs = [[v[f"x{i}"]] for i in range(ROWS)]
     q = ct_pt(ev, "wq", plans()["qkv"], xs, [w.wq], 1)
-    return {f"q{i}{h}": ev.add_vector(q[i][h], w.bq[h], "bq")
+    return {f"q{i}{h}": ev.add_vector(q[i][h], w.bq[h][i], "bq")
             for i in range(ROWS) for h in range(HALVES)}
 
 
 def _reshaped(ev, w, v, weights, biases, tag):
     xs = [[v[f"x{i}"]] for i in range(ROWS)]
     out = ct_pt(ev, f"w{tag}", plans()["qkv"], xs, [weights], 1)
-    blocks = [ev.add_vector(out[i][h], biases[h], f"b{tag}")
+    blocks = [ev.add_vector(out[i][h], biases[h][i], f"b{tag}")
               for i in range(ROWS) for h in range(HALVES)]
     padded = pt_ct(ev, "pad", plans()["reshape"], [[w.pad]], [blocks], 1)[0]
     return {(i, h): padded[i * HALVES + h] for i in range(ROWS) for h in range(HALVES)}
@@ -308,80 +309,32 @@ def stage_v(ev, w, v):
     return {f"vt{j}{h}": vt[j, h] for j in range(ROWS) for h in range(HALVES)}
 
 
-def _reciprocal_map(sm):
-    """``Softmax._prescale`` over every score slot, padding keys included.
-
-    The key sums are replicated over all 35 key slots, so the reciprocal is
-    valid wherever ``softmax @ V``'s output reads it.
-    """
-    lower, upper = sm.config["inverse"]
-    mult = 2.0 / (upper - lower)
-    add = -(upper + lower) / (upper - lower)
-    m = np.zeros(SLOTS)
-    m[:SCORE_SLOTS] = mult
-    a = np.full(SLOTS, 1.1 * mult + add)
-    a[:SCORE_SLOTS] = add
-    return m, a
-
-
-def pv_scales(ev):
-    """Scales of the bootstrapped ``softmax @ V`` and reciprocal: their product is ``x``'s."""
-    s = np.sqrt(hi_scale(ev, TOP) * ev.dropped(TOP, 1))
-    return s, s
-
-
 def stage_softmax(ev, w, v):
-    hi, lo = ev.high, ev.low
     left = [[v[f"q{i}{h}"] for h in range(HALVES)] for i in range(ROWS)]
     right = [[v[f"kt{h}{j}"] for j in range(ROWS)] for h in range(HALVES)]
     level = left[0][0].level - 4
     scores = ct_ct(ev, "qk", plans()["qk"], left, right, 4, hi_scale(ev, level))
-
-    sm = Softmax(before=2)
-    inv, sum_coeff, sos, sts, shift = sm._coefficients()
-    heads = np.ones(HEADS)
-    m, a = _reciprocal_map(sm)
-    recip = sm._reciprocal_coeffs()
-    _, s_r = pv_scales(ev)
-    out = {}
-    for i in range(ROWS):
-        s = scores[i]
-        total = sum_keys(ev, s, sm.rotations)
-        target = ev.dropped(total.level - hi)
-        total_sq = sum_keys(ev, [ev.square(x, hi) for x in s], sm.rotations)
-        shift_v = ev.add(ev.mul_vector(total, score_mask(heads * sum_coeff), target, "scoef", hi),
-                         ev.mul_vector(total_sq, score_mask(sos), target, "sscoef", hi))
-        sts_term = ev.mul_vector(ev.square(total, hi), score_mask(sts), target, "stscoef", hi)
-        shift_v = ev.add_vector(ev.add(shift_v, sts_term), score_mask(shift), "shift")
-        exps = []
-        for j, x in enumerate(s):
-            u = ev.sub(ev.mul_vector(x, score_mask(heads * inv), target, "inv2k", hi), shift_v)
-            e = ev.add_vector(u, score_mask(heads), "one")
-            for _ in range(sm.before):
-                e = ev.square(e)
-            e = ev.bootstrap(e, TOP, HEADROOM["e"])
-            for _ in range(sm.iterations - sm.before - 1):
-                e = ev.square(e)
-            e = ev.square(e, lo)
-            exps.append(e)
-            out[f"e{i}{j}"] = e
-        total = sum_keys(ev, exps, sm.rotations)
-        d = ev.add_vector(ev.mul_vector(total, m, ev.dropped(total.level - hi), "pmul", hi),
-                          a, "padd")
-        d = ev.bootstrap(d, TOP, HEADROOM["d"])
-        r = ev.chebyshev(d, recip, -1.0, 1.0, high=True)
-        out[f"r{i}"] = ev.bootstrap(r, TOP, HEADROOM["r"], s_r)
-    return out
+    probs = w.softmax.emit(ev, scores)
+    return {f"p{i}{j}": probs[i][j] for i in range(ROWS) for j in range(ROWS)}
 
 
 def stage_pv(ev, w, v):
-    left = [[v[f"e{i}{j}"] for j in range(ROWS)] for i in range(ROWS)]
+    left = [[v[f"p{i}{j}"] for j in range(ROWS)] for i in range(ROWS)]
     right = [[v[f"vt{j}{h}"] for h in range(HALVES)] for j in range(ROWS)]
-    inner = ev.dropped(TOP) / 2 ** HEADROOM["pv"]
-    pv = ct_ct(ev, "pv", plans()["pv"], left, right, left[0][0].level - 2, inner, BOOT_BITS)
-    s_pv, _ = pv_scales(ev)
-    attn = [[ev.mul(ev.bootstrap(pv[i][h], TOP, HEADROOM["pv"], s_pv), v[f"r{i}"], 1)
-             for h in range(HALVES)] for i in range(ROWS)]
+    # The two halves of a row block's attention output share one bootstrap: the
+    # product ends at level 4 at the high scale, half 1 is rotated into slots
+    # 16384.. (a (13, 33, 34) block fills 14586), and both are masked back out.
+    out_level = 4
+    pv = ct_ct(ev, "pv", plans()["pv"], left, right, left[0][0].level - out_level,
+               hi_scale(ev, out_level))
+    half = SLOTS // 2
+    lower = np.zeros(SLOTS)
+    lower[:HEADS * TOKENS * DK] = 1.0
+    attn = []
+    for i in range(ROWS):
+        packed = ev.add(pv[i][0], ev.rotate(pv[i][1], half))
+        b = ev.bootstrap(packed, TOP, HEADROOM["pv"], hi_scale(ev, TOP))
+        attn.append([ev.mul_vector(x, lower, x.scale, "unpack") for x in (b, ev.rotate(b, half))])
     level = attn[0][0].level - 1
     target = hi_scale(ev, level)
     ao = ct_pt(ev, "wo", plans()["attn_out"], attn, [[wo] for wo in w.wo], 1, target)
@@ -430,6 +383,18 @@ class Stage:
     levels: tuple = ()
 
 
+def variant(stage_name, weights):
+    """The compiled-program name of a stage for this layer: stages whose
+    operations (not just plaintext values) differ per layer get a suffix.
+    Layer 3's softmax normalization and layers 10/11's Newton step in
+    LayerNorm 2 are the only such differences in SST-2's configuration."""
+    if stage_name == "softmax" and weights.softmax.mode != "normalize_square":
+        return f"softmax_{weights.softmax.mode}"
+    if stage_name in ("pv", "ff2") and weights.layer_norm(1 if stage_name == "pv" else 2).newton:
+        return f"{stage_name}_newton"
+    return stage_name
+
+
 def _names(fmt, *ranges):
     import itertools
     return tuple(fmt.format(*k) for k in itertools.product(*ranges))
@@ -443,8 +408,8 @@ STAGES = [
     Stage("v", X, stage_v, ((10, X),)),
     Stage("softmax", _names("q{}{}", range(ROWS), range(HALVES))
           + _names("kt{}{}", range(HALVES), range(ROWS)), stage_softmax),
-    Stage("pv", _names("e{}{}", range(ROWS), range(ROWS))
-          + _names("vt{}{}", range(ROWS), range(HALVES)) + _names("r{}", range(ROWS)) + X,
+    Stage("pv", _names("p{}{}", range(ROWS), range(ROWS))
+          + _names("vt{}{}", range(ROWS), range(HALVES)) + X,
           stage_pv),
     Stage("ff1a", Y1, _ff1((0, 1))),
     Stage("ff1b", Y1, _ff1((2, 3))),
@@ -486,11 +451,14 @@ def emit_stage(stage, ev, weights, meta):
     return stage.emit(ev, weights, ins)
 
 
-def run_numpy(weights, primes, stages=STAGES):
+def run_numpy(weights, primes, stages=STAGES, inputs=None):
     """Run the chain on slot vectors. Yields ``(stage, evaluator, outputs)``;
-    ``values[name] = (vector, level, scale)`` accumulates every boundary value."""
+    ``values[name] = (vector, level, scale)`` accumulates every boundary value.
+    ``inputs`` (``x{i}`` -> slot vector, at the input level and scale) replaces
+    the weights file's input, e.g. the previous layer's outputs."""
     level, scale = input_meta(primes)
-    values = {n: (v, level, scale) for n, v in weights.inputs().items()}
+    xs = weights.inputs() if inputs is None else inputs
+    values = {n: (v, level, scale) for n, v in xs.items()}
     for stage in stages:
         backend = NumpyBackend({n: values[n][0] for n in stage.inputs}, SLOTS)
         ev = BootstrapLog(backend, primes, LIMBS, 28 * LIMBS, stage.name)
@@ -504,19 +472,24 @@ def run_numpy(weights, primes, stages=STAGES):
 
 
 def reference(raw):
-    """The layer in float64, every intermediate (132-token rows)."""
+    """The layer in float64, every intermediate (132-token rows). With
+    ``n_tokens`` < 132, PAD keys are masked and PAD rows of the LayerNorm
+    outputs zeroed, as the encrypted layer does."""
     x = raw["x"]
-    q, k, vv = (x @ raw[f"w{n}"] + raw[f"b{n}"] for n in "qkv")
+    n_real = int(raw["n_tokens"]) if "n_tokens" in raw else len(x)
+    real = (np.arange(len(x)) < n_real)[:, None]
+    q, k, vv = (x @ raw[f"w{n}"] + raw[f"b{n}"] * real for n in "qkv")      # PAD rows 0, as encrypted
     split = lambda m: m.reshape(len(m), 12, HEAD_DIM).transpose(1, 0, 2)
     scores = split(q) @ split(k).transpose(0, 2, 1) / 8.0
-    probs = softmax(scores, axis=-1)
+    scores = np.where(real.T[None], scores, -np.inf)
+    probs = softmax(scores, axis=-1) * real[None]
     attn = (probs @ split(vv)).transpose(1, 0, 2).reshape(len(x), HIDDEN)
     eps = float(raw["eps"])
     h1 = attn @ raw["wo"] + raw["bo"] + x
-    y1 = layer_norm(h1, raw["ln1_gamma"], raw["ln1_beta"], eps=eps)
+    y1 = layer_norm(h1, raw["ln1_gamma"], raw["ln1_beta"], eps=eps) * real
     u = y1 @ raw["w1"] + raw["b1"]
     h2 = gelu(u) @ raw["w2"] + raw["b2"] + y1
-    y2 = layer_norm(h2, raw["ln2_gamma"], raw["ln2_beta"], eps=eps)
+    y2 = layer_norm(h2, raw["ln2_gamma"], raw["ln2_beta"], eps=eps) * real
     return {"q": q, "k": k, "v": vv, "probs": probs, "y1": y1, "u": u, "y2": y2}
 
 
@@ -540,24 +513,13 @@ def expected_blocks(ref):
 
 
 def probability_blocks(values, ref):
-    """Max |e * r - softmax| over the real keys of every score block."""
+    """Max |p - softmax| over the real (head, query, key) entries of every score block."""
     worst = 0.0
     for i in range(ROWS):
-        r = decode(values[f"r{i}"][0], (HEADS, TOKENS, KEYS))
         for j in range(ROWS):
-            p = decode(values[f"e{i}{j}"][0], (HEADS, TOKENS, KEYS)) * r
+            p = decode(values[f"p{i}{j}"][0], (HEADS, TOKENS, KEYS))
             want = ref["probs"][:, TOKENS * i:TOKENS * (i + 1), TOKENS * j:TOKENS * (j + 1)]
             worst = max(worst, float(np.max(np.abs(p[:HEADS - 1, :, :TOKENS] - want))))
-    return worst
-
-
-def key_padding_spread(values):
-    """Max relative spread of each (head, query) reciprocal over its 35 key slots."""
-    worst = 0.0
-    for i in range(ROWS):
-        r = decode(values[f"r{i}"][0], (HEADS, TOKENS, KEYS))
-        spread = (r.max(axis=2) - r.min(axis=2)) / np.abs(r).max(axis=2)
-        worst = max(worst, float(spread.max()))
     return worst
 
 
@@ -596,8 +558,7 @@ def main(path, meta_path=None):
             print(f"    max error vs float64 layer {max(e for e, _ in errs):.3e} "
                   f"(largest |value| {max(m for _, m in errs):.3f})")
         if stage.name == "softmax":
-            print(f"    e * r vs softmax: {probability_blocks(values, ref):.3e}; "
-                  f"reciprocal spread over key slots {key_padding_spread(values):.2e}")
+            print(f"    probabilities vs softmax: {probability_blocks(values, ref):.3e}")
     out = np.concatenate([decode(values[n][0], (1, TOKENS, D))[0, :, :HIDDEN] for n in OUTPUTS])
     err = np.abs(10 * out - weights.raw["y"])
     print(f"layer output (x10) vs PyTorch: max {err.max():.3e}, mean {err.mean():.3e}; "

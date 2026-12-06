@@ -22,7 +22,7 @@ from examples.common import SLOTS, _secret_key, main_name, run_cli
 from examples.primes import Primes
 from examples.tricycle_layer.program import BOOTSTRAPPING, paths, stage_root
 from examples.tricycle_nonlinear.program import load_bootstrap
-from tricycle.bert_layer import HIDDEN, OUTPUTS, STAGES, TOKENS, D, X, LayerWeights, run_numpy
+from tricycle.bert_layer import HIDDEN, OUTPUTS, STAGES, TOKENS, D, X, LayerWeights, run_numpy, variant
 from tricycle.encoding import decode
 
 
@@ -61,16 +61,16 @@ def main(gpus):
     # lower read only its lowest limbs.
     source = next((s for s in stages if X[0] in s.inputs
                    and not any(X[0] in names for _, names in s.levels)), stages[0])
-    first = stage_root(source.name) / "compiled" / name / "program_inputs"
+    first = stage_root(variant(source.name, weights)) / "compiled" / name / "program_inputs"
     ciphertexts = dict(generator.generate_ciphertext_inputs(
         str(first), runtime.RawInputsWrapper({n: (v, x_scale) for n, v in x_raw.items()}),
         encryptor_context))
 
     summary = []
     for stage, raw, expected in plan:
-        compiled = stage_root(stage.name) / "compiled"
+        compiled = stage_root(variant(stage.name, weights)) / "compiled"
         if not (compiled / name / "program_inputs").is_file():
-            raise FileNotFoundError(f"Compile stage {stage.name} first: {compiled / name}")
+            raise FileNotFoundError(f"Compile {variant(stage.name, weights)} first: {compiled / name}")
         if stage.name in BOOTSTRAPPING:
             raw.update(boot_raw)
         t0 = time.perf_counter()
@@ -131,7 +131,8 @@ def main(gpus):
             got = np.real(np.asarray(encryptor.decrypt_and_decode(ciphertexts[n], scale)))
             rows.append(decode(got, (1, TOKENS, D))[0, :, :HIDDEN])
         out = 10 * np.concatenate(rows)
-        err = np.abs(out - weights.raw["y"])
+        n = weights.n_tokens                   # PAD rows are 0 in both
+        err = np.abs(out[:n] - weights.raw["y"][:n])
         print(f"encrypted layer output vs PyTorch: max {err.max():.3e}, mean {err.mean():.3e} "
               f"(|y| max {np.abs(weights.raw['y']).max():.2f})")
 

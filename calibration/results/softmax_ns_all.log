@@ -1,0 +1,2 @@
+two_step_1_2_10_12 agree 1.0 max logit err 0.12400058608826048 oor sentences 2 {'L2.poly_out_of_range_1': 2.38914381043287e-05, 'L10.poly_out_of_range_1': 1.3652250345330685e-05}
+two_step_all agree 0.9380733944954128 max logit err nan oor sentences 436 {'L2.poly_out_of_range_1': 2.38914381043287e-05, 'L3.poly_out_of_range_1': 0.8522068858146667, 'L3.poly_out_of_range_2': 0.0007145225536078215, 'L10.poly_out_of_range_1': 1.3652250345330685e-05}

@@ -184,6 +184,10 @@ On a Runpod Pod (Ubuntu 24.04, x86_64), `cerium_examples/tricycle_matmul/bootstr
 
 ### One full BERT-Base encoder layer, encrypted end to end (H100)
 
+> Measured with the original layer-1 non-linear kernels (`tricycle/nonlinear_kernels.py`).
+> The pipeline now uses the calibrated per-layer ones (next section); the export,
+> commands and defaults below changed with it.
+
 `tricycle/bert_layer.py` is layer 1 of the SST-2 BERT-Base checkpoint
 (`refs/bert-base-sst2`, real weights, Tricycle's 128-token benchmark text padded
 to 132 positions) as 8 CKKS stages: Q, K (+ reshape), V (+ reshape), softmax,
@@ -232,3 +236,72 @@ the softmax @ V / LayerNorm 1 stage unchanged (4.6e-2) and the layer output at
 0.62 max / 0.097 mean, so the main source is inside that stage (its PV,
 LayerNorm-variance and output bootstraps are the candidates). Measuring each
 bootstrap site's error on the GPU is the next step.
+
+### SST-2 with the calibrated non-linear layers: 12 layers and the classifier
+
+The layer pipeline's non-linear functions are now the calibrated per-layer ones
+(`tricycle/sst2.py`, configured by `tricycle/sst2_config.json` from
+`calibration/export_sst2_config.py`; plaintext calibration: 99.8% of held-out
+SST-2 labels with every non-linear function at degree 59). Per layer:
+
+- **Softmax** (Lawrence's): max estimate `mean + K (a + b var)` per head,
+  `(1 + (x - est)/256)^64`, then two normalizations by `1/sqrt` of row sums
+  (`normalize_square`; layer 3 uses `reciprocal_two_roots`), output the
+  probabilities themselves (≤ 1), so softmax @ V needs no reciprocal afterwards.
+- **LayerNorm**: per-layer variance interval, degree 59, one Newton step on
+  layers 10 and 11 (output LayerNorm).
+- **GELU**: two feature groups per layer (common and outlier features), each
+  on its own interval, sharing one Chebyshev basis.
+- **Pooler tanh** and the classifier (`tricycle/sst2_e2e.py`, `Head`).
+- **PAD tokens**: sentences are padded to 132 positions; PAD rows are zeroed
+  (masked q/k/v biases, LayerNorm row masks), PAD keys and queries get no
+  softmax weight, and only real rows ever reach a polynomial.
+
+Bootstraps per layer: 48 (49 on layers 10 and 11, 58 on layer 3), vs 46 for
+the layer-1-only kernels this replaces. Softmax 30: 16 for the exponentials, 8
+for the normalized numerators and 6 for row sums and their inverse, packed two
+blocks per bootstrap where the blocks fit in half the slots; softmax @ V 4
+(packed); LayerNorms 1 + 1 (+1 Newton); hidden-state refreshes 12.
+
+NumPy execution of the same programs (no CKKS noise), sentence 0 of the
+SST-2 validation set (12 real tokens), each layer on PyTorch's input:
+
+| Layer | Output vs PyTorch, max (mean) | Probabilities vs exact softmax | Bootstraps |
+| --- | --- | --- | --- |
+| 1 | 8.3e-3 (7.5e-5) | 5.6e-3 | 48 |
+| 3 | 8.3e-2 (3.7e-4) | 2.4e-2 | 58 |
+| 10 | 2.1e-1 (1.5e-3), \|y\| up to 58 | 8.0e-3 | 49 |
+
+The softmax matches the plaintext algorithm to 1e-14; the error against exact
+softmax is Lawrence's `(1 + x/256)^256` and degree-59 polynomials.
+
+End to end in NumPy (`python -m tricycle.sst2_e2e DIR`): 12 chained layers,
+each on the previous layer's output, then pooler, tanh and classifier; 588
+bootstraps per sentence. SST-2 validation sentences 0-2:
+
+| Sentence | Layer 12 vs PyTorch, max (mean) | Logits (PyTorch) | Prediction |
+| --- | --- | --- | --- |
+| 0 (label 1) | 0.12 (0.021) | -4.33, 4.06 (-4.32, 4.04) | 1, as PyTorch |
+| 1 (label 0) | 0.21 (0.032) | 2.34, -1.94 (2.31, -1.92) | 0, as PyTorch |
+| 2 (label 1) | 0.20 (0.028) | -3.86, 3.79 (-3.92, 3.84) | 1, as PyTorch |
+
+This is the approximation error alone; the GPU adds CKKS and bootstrap noise.
+
+#### Tests to run on the GPU
+
+Data (any Python with `torch transformers datasets`; `data/` is not in git):
+
+```
+python -m tricycle.export_sst2 --sentence 0 data/sst2_s0      # also 1, 2, ...
+python -m tricycle.export_sst2 --concat 0 data/sst2_cat0      # 132 tokens, no PAD (tests)
+PYTHONPATH=Cerium python -m pytest tricycle tests             # 97 pass
+python -m tricycle.sst2_e2e data/sst2_s0                      # NumPy, 12 layers + head
+```
+
+On the pod (`cerium_examples/tricycle_layer/run_pod.sh`; delete an old
+`data/bert_layer_meta.json`, the stage boundaries changed):
+
+1. **One layer, encrypted** (layer 1, sentence 0): `bash run_pod.sh compile q k v softmax pv ff1a ff1b ff2`, then `bash run_pod.sh run`. Expect the encrypted layer output within ~1e-2 of PyTorch (NumPy: 8.3e-3); the old kernels gave 0.82.
+2. **The two other program variants**: `TRICYCLE_LAYER_WEIGHTS=$PWD/data/sst2_s0/layer3.npz bash run_pod.sh compile softmax_reciprocal_two_roots`, then `... run` with the same variable; likewise `layer10.npz` and `ff2_newton`.
+3. **End to end**: `bash run_pod.sh compile-e2e` (11 programs: 8 stages, 2 variants, head), then `bash run_pod.sh e2e $PWD/data/sst2_s0,$PWD/data/sst2_s1`. It prints every stage's time and error against NumPy, every layer's error against PyTorch, the logits and the prediction. Key and plaintext generation (minutes per stage, 97 programs per sentence) is reported as setup and is most of the wall time.
+4. If an encrypted stage's error is far above NumPy's: the bootstrap headrooms are `HEADROOM` in `tricycle/bert_layer.py` and the `*_headroom` arguments of `sst2.Softmax` and `sst2.LayerNorm` (input scaled by 2^-headroom; error grows with it, too little overflows).

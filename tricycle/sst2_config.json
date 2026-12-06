@@ -304,7 +304,7 @@
      0.0053030303030303025,
      1.9999121771477122
     ],
-    "mode": "normalize_square"
+    "mode": "reciprocal_two_roots"
    }
   },
   "4": {
