@@ -102,3 +102,25 @@ doubleRescale (`E.mul_const_raw`, `unpack_upper`, `row_sum_of_squares`).
 Not yet measured: layer 3 (three-stage mode, not ported), degree 119 (needs
 `b33`), the bootstrap divisor (numerators use D = 2^10 for values up to 16;
 real values stay below 1.1, so a larger D would cut noise).
+
+## Bootstrap divisor headroom, AWS L40S, 2026-12-06
+
+Each bootstrap input is divided by D = `bootstrap_divisor(bound * headroom)`
+(`CeriumSoftmax(headroom=...)`, env `TSM_HEADROOM` for the runner). Before:
+headroom 1 (D = 2^10 numerators, 2^13 denominators and polynomial). Same 10
+cases, same compiled structure (`compare_results.py results results_h8`):
+
+| Headroom | Max error vs design (10 cases) | Row sums off by | Row-max agrees with exact |
+| --- | --- | --- | --- |
+| 1 (before) | 0.0011-0.0036 | up to 0.0098 | 99.5-100% |
+| **8 (now the default)** | **0.0002-0.0007** | up to 0.0020 | 99.8-100% |
+| 64 | 0.0001-0.038 (long inputs worst) | up to 0.024 | 96.3-100% |
+
+- Headroom 8 cuts the encrypted error 3-8x on every case at no cost (0.66 s
+  per layer, unchanged). Error vs exact softmax is unchanged (~0.011-0.024):
+  it is the design's own approximation.
+- Headroom 64 breaks the long inputs (all 4 blocks and both halves of each
+  `b35_2` carrying data): `b35_2` tolerates far less than the ~1000x margin
+  seen for one oversized slot. Short inputs still improved.
+- `b33` in the LayerNorm took headroom 64 without trouble, on a sparse input
+  (132 data slots); see `cerium_nonlinear/README.md`.

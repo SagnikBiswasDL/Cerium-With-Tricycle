@@ -140,3 +140,56 @@ two-step degree 59: 12 x 49.6 = **0.60 s**; degree 119: 10 x 49.6 + 4 x 64.8 =
 1.6-1.8 s of a 10.3 s layer on this GPU. Not included: non-bootstrap work
 (Cerium's softmax spends 0.48 s per layer on it; Lawrence's on 16 score
 ciphertexts is unmeasured).
+
+## GELU, LayerNorm and tanh polynomials end to end (2026-12-06)
+
+`calibration/nonlinear_ranges.py` records input ranges on the even half;
+`calibration/nonlinear_test.py` fits intervals there and tests on the 436
+odd sentences, one function at a time (others exact), then all together with
+our softmax (degree 59, two-step, 2x bounds), then with Gaussian noise added
+to every non-linear output. PAD rows are zeroed at the embeddings and every
+LayerNorm output (free in the encrypted version: a row mask folded into gamma
+and beta; logits change by 1e-15), so only real rows must stay in range.
+Polynomials: `calibration/lawrence_nonlinear.py` (Lawrence's Chebyshev
+construction). Exact model: 92.20%.
+
+Fitted intervals (margins: GELU half-width x1.2, LayerNorm variance /1.5 and
+x1.5, tanh x1.25):
+- **GELU**: two feature groups per layer (slot-wise coefficients). About 3,060
+  common features within [-23.5, 13.2] (most layers about [-11, 10]); 10-14
+  outlier features per layer, widest L10 [-60, 104] and L11 [-46, 156].
+- **LayerNorm**: [min/1.5, max*1.5] of the row variance. Degree 59 is within
+  2e-4 relative error on 22 of 24; L10 and L11 output ([0.47, 2715],
+  [0.49, 2425]) err ~20% and get one Newton step y <- y(1.5 - 0.5 v y^2).
+  Their extreme variances fall on ordinary tokens, so no per-row rescale.
+- **tanh**: CLS row only (the last LayerNorm's row mask zeroes the rest of
+  block 0), +-21.7.
+
+| Variant (degree 59 unless noted) | Labels agree with exact | Logit error median / p99 / max |
+| --- | --- | --- |
+| GELU, Lawrence's intervals, degree 119 | 100% | 0.0011 / 0.012 / 0.023 |
+| GELU, Lawrence's intervals | 98.6% (6 flipped) | 0.068 / 1.01 / 1.81 |
+| GELU, fitted | 99.8% (1 flipped) | 0.024 / 0.193 / 0.263 |
+| LayerNorm, Lawrence's intervals | 100% | 0.014 / 0.137 / 0.195 |
+| LayerNorm, fitted | 100% | 0.018 / 0.169 / 0.229 |
+| LayerNorm, fitted, 1 Newton step on L10/L11 out | 100% | 0.0031 / 0.027 / 0.038 |
+| LayerNorm, fitted, 2 Newton steps | 100% | 0.0001 / 0.0007 / 0.001 |
+| LayerNorm, fitted, degree 119 | 100% | 0.0050 / 0.028 / 0.035 |
+| tanh, Lawrence's [-30, 30] | 100% | 0.025 / 0.063 / 0.107 |
+| tanh, fitted | 100% | 0.017 / 0.036 / 0.041 |
+| **All, with softmax (1 Newton step)** | **99.8% (1 flipped)** | 0.028 / 0.208 / 0.267 |
+| All, noise sd 1e-3 | 99.8% (1 flipped) | 0.028 / 0.224 / 0.255 |
+| All, noise sd 1e-2 | 99.5% (2 flipped) | 0.047 / 0.514 / 0.744 |
+
+- The one flip in every all-together run is sentence 400 (odd half), whose
+  exact logit margin is 0.10; the two flips at sd 1e-2 had margins 0.58 and 0.62.
+- No GELU, LayerNorm or tanh input left its interval on the held-out half;
+  2 sentences had softmax rows out of range (L2, L10), as before.
+- GELU's outlier groups dominate the error (degree 59 on [-60, 104] errs up
+  to 0.43); Lawrence's single [-30, 30] for common features costs 6 labels.
+  More groups do not help: the error comes from the 1-3 widest single
+  features (L11 feature 1046 alone spans [-29, 139]).
+- One Newton step chosen for L10/L11 output LayerNorm: 2 multiply depths
+  (4 primes). Degree 119 is as accurate for 1 depth (2 primes) but about twice
+  the multiplies; the fallback if levels run short.
+- Plaintext only: noise rows approximate CKKS error as independent Gaussian.

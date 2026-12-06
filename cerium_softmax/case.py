@@ -2,6 +2,7 @@
 backend, and compare decrypted outputs with the references. numpy only, so
 the same code runs locally and on the GPU machine."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -20,6 +21,7 @@ def load(path):
     roots = tuple(z["roots"]) if z["roots"].shape else None
     params = dict(heads=[tuple(h) for h in z["heads"]], n_tokens=int(z["n_tokens"]),
                   stage1=tuple(z["stage1"]), roots=roots, degree=int(z["degree"]), mode=str(z["mode"]))
+    params["headroom"] = float(os.environ.get("TSM_HEADROOM", "8"))     # bootstrap divisor headroom
     return z, params
 
 

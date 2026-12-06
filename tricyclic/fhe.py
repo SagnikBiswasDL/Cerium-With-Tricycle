@@ -305,6 +305,35 @@ class Prog:
         return [E(self, o, a.s) * sf for o in outs]
 
 
+B33_AVAILABLE = 19
+B33_OUT_LEVEL = B33_AVAILABLE + 2
+
+
+def _bootstrap33(self, a, D, bound=None, site=""):
+    """b33 on one real ciphertext (any imaginary part is dropped); returns it
+    refreshed at level 21. Scales as ``bootstrap2``: input at numeric scale
+    target / D, output multiplied by the scalar 1 at numeric scale D."""
+    a = a.to_level(2)
+    self.bootstrap_calls["b33"] = self.bootstrap_calls.get("b33", 0) + 1
+    if self.backend == "sim":
+        vals = a.h.decrypt()
+        if bound is not None:
+            peak = float(np.abs(vals.real).max())
+            self.bootstrap_peaks.append((site, peak / bound))
+            if self.strict and peak > bound:
+                raise BootstrapRangeError(f"bootstrap input at {site or 'b33'}: max |x| = {peak:.4g} exceeds bound {bound:.4g}")
+        self.sim.stats.bootstraps["b33"] += 1
+        out = S.Ct(self.sim, vals.real.astype(complex), NOMINAL, B33_OUT_LEVEL)
+    else:
+        from bootstrap import bootstrap
+        out = bootstrap(a.h, "b33", B33_AVAILABLE)
+    sf = self.const("bootstrap_sf", 1.0, B33_OUT_LEVEL, float(D), nominal=0)
+    return E(self, out, a.s) * sf
+
+
+Prog.bootstrap33 = _bootstrap33
+
+
 def bootstrap_divisor(bound):
     """D for inputs with |x| <= bound: 2^14 for bound 1, as Cerium uses for
     values in [-1, 1]; halved for each doubling of the bound."""
@@ -319,8 +348,8 @@ BABY = 8
 def cheb_split(c, n):
     """p = q * T_n + r for Chebyshev coefficients c (deg p < 2n); deg r < n."""
     d = len(c) - 1
-    q = np.zeros(max(1, d - n + 1), dtype=complex)
-    r = np.zeros(n, dtype=complex)
+    q = np.zeros((max(1, d - n + 1),) + c.shape[1:], dtype=complex)
+    r = np.zeros((n,) + c.shape[1:], dtype=complex)
     for k, ck in enumerate(c):
         if k < n:
             r[k] += ck
@@ -334,9 +363,21 @@ def cheb_split(c, n):
 
 
 def _trim(c):
+    """Drop trailing zero coefficients. c: (k,) scalars or (k, SLOTS) slot-wise."""
     c = np.asarray(c, dtype=complex)
-    nz = np.nonzero(np.abs(c) > 0)[0]
+    nz = np.nonzero(np.abs(c).reshape(len(c), -1).max(axis=1) > 0)[0]
     return c[: nz[-1] + 1] if len(nz) else c[:1]
+
+
+def _coef(v):
+    """A coefficient as a constant value: scalar, or a real slot vector when it has no imaginary part."""
+    if np.ndim(v) == 0:
+        return v
+    return v.real.copy() if not np.any(v.imag) else v
+
+
+def _zero(v):
+    return not np.any(v)
 
 
 class ChebBasis:
@@ -387,17 +428,17 @@ def cheb_eval(basis, c, level, scale, name):
         # sum of T_k * c_k at level+2 (nominal 112), one doubleRescale, then c_0
         acc = None
         for k in range(1, d + 1):
-            if c[k] == 0:
+            if _zero(c[k]):
                 continue
             Tk = basis.T[k].to_level(level + 2)
             div = Tk._primes_below(2)
-            term = Tk * prog.const(f"{name}_c", c[k], level + 2, scale * div / Tk.s)
+            term = Tk * prog.const(f"{name}_c", _coef(c[k]), level + 2, scale * div / Tk.s)
             acc = term if acc is None else acc + term
         if acc is None:
             raise ValueError("constant polynomial: no ciphertext term")
         out = acc.dr()
-        if c[0] != 0:
-            out = out.add_const(c[0], f"{name}_c0")
+        if not _zero(c[0]):
+            out = out.add_const(_coef(c[0]), f"{name}_c0")
         return out
     n = BABY
     while n * 2 <= d:
@@ -408,14 +449,14 @@ def cheb_eval(basis, c, level, scale, name):
     div = Tn._primes_below(2)
     q_scale = scale * div / Tn.s
     if len(q) == 1:
-        prod = Tn.mul_const(q[0], f"{name}_q0", out_scale=scale)
+        prod = Tn.mul_const(_coef(q[0]), f"{name}_q0", out_scale=scale)
     else:
         qe = cheb_eval(basis, q, level + 2, q_scale, name)
         prod = (qe * Tn).relin().dr()
-    if np.all(r == 0):
+    if _zero(r):
         return prod
     if len(r) == 1:
-        return prod.add_const(r[0], f"{name}_c0")
+        return prod.add_const(_coef(r[0]), f"{name}_c0")
     return prod + cheb_eval(basis, r, level, scale, name)
 
 

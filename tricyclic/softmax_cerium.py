@@ -68,7 +68,7 @@ class CeriumSoftmax:
     reciprocal (one-step 1/x of the row sum of u^4)."""
 
     def __init__(self, heads, n_tokens, stage1, roots=None, degree=59, mode="normalize_square",
-                 num_bound=16.0, den_bound=2.0, poly_bound=2.0):
+                 num_bound=16.0, den_bound=2.0, poly_bound=2.0, headroom=8.0):
         if mode not in ("normalize_square", "reciprocal"):
             raise NotImplementedError(f"mode {mode} (layer 3's reciprocal_two_roots is not ported yet)")
         self.a = np.array([h[0] for h in heads])
@@ -82,6 +82,7 @@ class CeriumSoftmax:
         self.mask = [[score_mask(qb, kb, n_tokens) for kb in range(nb)] for qb in range(nb)]
         self.rows = [sum(self.mask[qb]).clip(0, 1) for qb in range(nb)]     # real (head, query) rows
         self.bounds = {"num": num_bound, "den": den_bound, "poly": poly_bound}
+        self.headroom = headroom    # divisor for bound * headroom: 8 cuts b35_2 error 3-8x on the L40S; 64 breaks long inputs (2026-12-06)
         self.events = []        # (step, bootstrap calls)
 
     # --- 4-way refresh of the 16 numerators --------------------------------------
@@ -91,7 +92,7 @@ class CeriumSoftmax:
         if min(c.level() for row in grid for c in row) - need >= 4:
             return grid
         prog = grid[0][0].prog
-        D = F.bootstrap_divisor(self.bounds["num"])
+        D = F.bootstrap_divisor(self.bounds["num"] * self.headroom)
         s_in = prog.canon(IN_LEVEL) / D
         out = []
         for qb, row in enumerate(grid):
@@ -108,7 +109,7 @@ class CeriumSoftmax:
     # --- 1/sqrt(den) or 1/den on the 4 row-sum ciphertexts ---------------------------
     def _inverse(self, dens, lo, hi, step, kind="isqrt"):
         prog = dens[0].prog
-        D_den = F.bootstrap_divisor(self.bounds["den"])
+        D_den = F.bootstrap_divisor(self.bounds["den"] * self.headroom)
         s_in = prog.canon(IN_LEVEL) / D_den
         alpha, beta = 2 / (hi - lo), -(hi + lo) / (hi - lo)
         mapped = []
@@ -125,7 +126,7 @@ class CeriumSoftmax:
         out_level = IN_LEVEL - 2 * self.depth
         if out_level < 2:
             raise ValueError(f"degree {self.degree} needs {2 * self.depth} levels; b35_2 gives {IN_LEVEL - 2}")
-        D_poly = F.bootstrap_divisor(self.bounds["poly"])
+        D_poly = F.bootstrap_divisor(self.bounds["poly"] * self.headroom)
         s_poly = prog.canon(IN_LEVEL) / D_poly
         polys = []
         for p, factor, tag in ((pa, 1, "a"), (pb, 1j, "b")):

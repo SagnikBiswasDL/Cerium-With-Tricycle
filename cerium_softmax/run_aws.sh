@@ -13,7 +13,8 @@ BB="${CERIUM}/benchmarks/bert_base"
 IMAGE="${CERIUM_IMAGE:-cerium/build-cu13.3:v1}"
 PY="${CERIUM}/venv_cerium/bin/python3"
 COMPILE_CASE="${COMPILE_CASE:-${REPO}/cerium_softmax/inputs/s104_L5_d59.npz}"
-PREFIX="tsm_outputs"
+PREFIX="${PREFIX:-tsm_outputs}"
+RESULTS="${RESULTS:-${REPO}/cerium_softmax/results}"
 LOGS="${HOME}/logs"
 mkdir -p "${LOGS}"
 
@@ -21,7 +22,7 @@ in_container() {
     docker run --rm --gpus all --ipc=host --user "$(id -u):$(id -g)" \
         -v "${CERIUM}:${CERIUM}" -v "${REPO}:${REPO}" -w "${BB}" \
         -e "PYTHONPATH=${CERIUM}/build/cerium/python:${BB}" \
-        -e "LD_LIBRARY_PATH=${CERIUM}/build/cerium/runtime" \
+        -e "LD_LIBRARY_PATH=${CERIUM}/build/cerium/runtime" -e "TSM_HEADROOM=${TSM_HEADROOM:-8}" \
         "${IMAGE}" "$@"
 }
 
@@ -47,7 +48,7 @@ do_run() {
     for c in "${cases[@]}"; do
         echo "== run $(basename "${c}")"
         in_container "${PY}" "${REPO}/cerium_softmax/runner.py" --case "${c}" --prefix "${PREFIX}/" "${reuse[@]}" \
-            --out "${REPO}/cerium_softmax/results/$(basename "${c}" .npz).json"
+            --out "${RESULTS}/$(basename "${c}" .npz).json"
         reuse=(--reuse-keys)
     done
 }

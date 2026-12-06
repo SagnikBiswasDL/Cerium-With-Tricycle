@@ -80,11 +80,18 @@ def lawrence_norm_stages(z, key_valid, layer):
 class Approx:
     softmax: str = "exact"     # exact | cerium | lawrence_max (Lawrence's max + k=8 exp, exact divide)
                                # | lawrence_poly (his full normalization with degree-119 polynomials)
-    layernorm: str = "exact"   # exact | cerium
-    gelu: str = "exact"        # exact | cerium
-    tanh: str = "exact"        # exact | cerium
+    layernorm: str = "exact"   # exact | cerium | poly (Chebyshev 1/sqrt, ln_cfg)
+    gelu: str = "exact"        # exact | cerium | poly (Chebyshev, gelu_cfg)
+    tanh: str = "exact"        # exact | cerium | poly (Chebyshev, tanh_cfg)
     lawrence_bounds: dict = None   # layer -> ((lo, hi) stage 1, (lo, hi) roots); None = his config files
     lawrence_modes: dict = None    # layer -> normalization mode override
+    degree: int = 59               # degree of the GELU / 1/sqrt / tanh polynomials
+    gelu_cfg: dict = None          # layer -> [(feature mask, lo, hi)] (lawrence_nonlinear)
+    ln_cfg: dict = None            # (layer, 'att' | 'out') -> (lo, hi, newton), raw variance
+    tanh_cfg: tuple = None         # (lo, hi)
+    noise: float = 0.0             # std of Gaussian noise added to every non-linear output
+    noise_seed: int = 0
+    zero_pad: bool = False         # zero PAD rows of the embeddings and of every LayerNorm output
 
 
 @dataclass
@@ -120,26 +127,50 @@ def lawrence_estimate(x, heads, key_valid=None, k=8):
 
 
 class BertRef:
-    def __init__(self, model, approx=None, probe=None):
+    def __init__(self, model, approx=None, probe=None, probe_pad=False):
         self.m = model
         self.approx = approx or Approx()
         self.probe = probe
+        self.probe_pad = probe_pad       # also record PAD rows (names end in _pad)
+        self.gen = torch.Generator().manual_seed(self.approx.noise_seed)
 
     def _rec(self, layer, name, value):
         if self.probe is not None:
             self.probe.add(layer, name, value)
 
+    def _noise(self, y):
+        if self.approx.noise:
+            y = y + self.approx.noise * torch.randn(y.shape, generator=self.gen, dtype=y.dtype)
+        return y
+
     def layernorm(self, x, ln, layer, name):
         var = x.var(-1, unbiased=False, keepdim=True)
         self._rec(layer, name, var.squeeze(-1)[self.rows])
+        if self.probe_pad:
+            self._rec(layer, name + "_pad", var.squeeze(-1)[~self.rows])
         if self.approx.layernorm == "cerium":           # model.py LayerNorm.forward
             mean = x.mean(-1, keepdim=True)
             v = x.var(-1, keepdim=True)                  # model.py uses torch.var (unbiased)
             y = (x - mean) * CA.inv_sqrt(v / 100 + 1e-8) / 10
-            return y * ln.weight + ln.bias
-        return torch.nn.functional.layer_norm(x, (x.shape[-1],), ln.weight, ln.bias, ln.eps)
+            return self._noise(y * ln.weight + ln.bias)
+        if self.approx.layernorm == "poly":
+            import lawrence_nonlinear as LN
+            lo, hi, newton = self.approx.ln_cfg[(layer, name.split("_")[1])]
+            v = var + ln.eps
+            isq, _ = LN.inv_sqrt(v[self.rows], lo, hi, newton, self.approx.degree)
+            self._rec(layer, name.replace("var", "oor"), torch.tensor([float(((v[self.rows] < lo) | (v[self.rows] > hi)).sum())]))
+            y = torch.zeros_like(x)                      # PAD rows: zeroed in the encrypted design
+            y[self.rows] = (x[self.rows] - x[self.rows].mean(-1, keepdim=True)) * isq * ln.weight + ln.bias
+            return self._noise(y)
+        y = torch.nn.functional.layer_norm(x, (x.shape[-1],), ln.weight, ln.bias, ln.eps)
+        if self.approx.zero_pad:
+            y = y * self.rows[:, None]
+        return self._noise(y)
 
     def softmax(self, scores, key_valid, layer):
+        return self._noise(self._softmax(scores, key_valid, layer))
+
+    def _softmax(self, scores, key_valid, layer):
         """scores: (heads, q, keys); key_valid: (keys,) bool, False for masked PAD keys."""
         r = self.rows                                    # record real query rows only
         valid = scores[:, :, key_valid][:, r]
@@ -200,15 +231,26 @@ class BertRef:
     def gelu(self, x, layer):
         self._rec(layer, "gelu_min", x[self.rows].amin(0))
         self._rec(layer, "gelu_max", x[self.rows].amax(0))
+        if self.probe_pad and not bool(self.rows.all()):
+            self._rec(layer, "gelu_min_pad", x[~self.rows].amin(0))
+            self._rec(layer, "gelu_max_pad", x[~self.rows].amax(0))
         if self.approx.gelu == "cerium":
-            return CA.approx_gelu(x)
-        return torch.nn.functional.gelu(x)
+            return self._noise(CA.approx_gelu(x))
+        if self.approx.gelu == "poly":
+            import lawrence_nonlinear as LN
+            y, _ = LN.gelu(x, self.approx.gelu_cfg[layer], self.approx.degree)
+            _, oor = LN.gelu(x[self.rows], self.approx.gelu_cfg[layer], self.approx.degree)
+            self._rec(layer, "gelu_oor", torch.tensor([float(oor)]))
+            return self._noise(y)
+        return self._noise(torch.nn.functional.gelu(x))
 
     def forward(self, input_ids, key_valid):
         """input_ids: (seq,) one sentence; key_valid: (seq,) bool. Returns logits (2,)."""
         bert = self.m.bert
         self.rows = key_valid                                         # real tokens (all, if unmasked)
         x = bert.embeddings(input_ids=input_ids[None])[0]          # (seq, 768), exact (client side)
+        if self.approx.zero_pad:                                    # encrypted design: PAD rows are 0
+            x = x * key_valid[:, None]
         for i, lyr in enumerate(bert.encoder.layer, start=1):
             att = lyr.attention
             q = att.self.query(x).view(-1, 12, 64).transpose(0, 1)
@@ -222,8 +264,18 @@ class BertRef:
             x = self.layernorm(lyr.output.dense(h) + x, lyr.output.LayerNorm, i, "ln_out_var")
         pre = bert.pooler.dense(x[0])
         self._rec(13, "tanh_in", pre)
-        pooled = CA.approx_tanh(pre) if self.approx.tanh == "cerium" else torch.tanh(pre)
-        return self.m.classifier(pooled)
+        if self.probe_pad:                       # the encrypted pooler runs on all 33 rows of block 0
+            self._rec(13, "tanh_in_block0", bert.pooler.dense(x[:33]))
+        if self.approx.tanh == "cerium":
+            pooled = CA.approx_tanh(pre)
+        elif self.approx.tanh == "poly":
+            import lawrence_nonlinear as LN
+            pooled, oor = LN.poly("tanh", *self.approx.tanh_cfg, self.approx.degree, pre)
+            pooled = pooled.to(pre.dtype)
+            self._rec(13, "tanh_oor", torch.tensor([float(oor)]))
+        else:
+            pooled = torch.tanh(pre)
+        return self.m.classifier(self._noise(pooled))
 
 
 def load_model():
