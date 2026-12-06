@@ -15,8 +15,14 @@ the NumPy run and the Cerium programs perform the same operations.
 
 Scalings (Tricycle's): the layer input is ``0.1 x`` (QKV weights times 10),
 the attention output and residual are ``0.1 h``, LayerNorm's gamma and beta
-are times 0.1, FF1 maps onto GELU's [-30, 30] interval (weights times 10/30),
-and the layer output is ``0.1 y``.
+are times 0.1, FF1 maps each feature onto [-1, 1] over its GELU interval
+(weights times 10 / half-width, ``tricycle.sst2.Gelu.feature_map``), and the
+layer output is ``0.1 y``.
+
+Non-linear layers: ours (``tricycle/sst2.py``, configured per layer by
+``tricycle/sst2_config.json``): LayerNorm and GELU per-layer, degree 59, PAD
+rows zeroed. The layer index and the number of real tokens come from the
+weights file (``layer``, ``n_tokens``; defaults 1 and 132).
 
 Usage: python -m tricycle.bert_layer WEIGHTS.npz [META.json]
 """
@@ -39,11 +45,9 @@ from tricycle.kernels import (
 )
 from tricycle.matmul import ct_ct_plan, ct_pt_plan, pt_ct_plan, put_encoded
 from tricycle.nonlinear import chebyshev_fit, gelu, layer_norm, softmax
+from tricycle import sst2
 from tricycle.nonlinear_kernels import (
-    GELU_RANGES,
-    LN_EPSILON,
     SCORE_SLOTS,
-    LayerNorm,
     Softmax,
     score_mask,
     sum_keys,
@@ -119,6 +123,9 @@ class LayerWeights:
         z = np.load(path)
         self.raw = {k: z[k] for k in z.files}
         r = self.raw
+        self.layer = int(r["layer"]) if "layer" in r else 1
+        self.n_tokens = int(r["n_tokens"]) if "n_tokens" in r else ROWS * TOKENS
+        self.gelu = sst2.Gelu(self.layer)
         self.wq = [_head_weight(r["wq"], h, 10.0) for h in range(HALVES)]
         self.wk = [_head_weight(r["wk"], h, 10.0) for h in range(HALVES)]
         self.wv = [_head_weight(r["wv"], h, 10.0) for h in range(HALVES)]
@@ -135,26 +142,23 @@ class LayerWeights:
                 b[hd, :HALF, :HIDDEN] = 0.1 * r["wo"][start:start + HALF]
             self.wo.append(b)
         self.bo = _hidden_bias(0.1 * r["bo"])
-        lower, upper = GELU_RANGES[0]
-        span = (upper - lower) / 2.0
-        center = (upper + lower) / 2.0
+        center, span = self.gelu.feature_map()
         self.w1, self.b1, self.w2 = [], [], []
         for c in range(FF_BLOCKS):
             cols = slice(c * HIDDEN, (c + 1) * HIDDEN)
             b = np.zeros((1, D, D))
-            b[0, :HIDDEN, :HIDDEN] = 10.0 * r["w1"][:, cols] / span
+            b[0, :HIDDEN, :HIDDEN] = 10.0 * r["w1"][:, cols] / span[cols]
             self.w1.append(b)
-            self.b1.append(_hidden_bias((r["b1"][cols] - center) / span))
+            self.b1.append(_hidden_bias((r["b1"][cols] - center[cols]) / span[cols]))
             b = np.zeros((1, D, D))
             b[0, :HIDDEN, :HIDDEN] = 0.1 * r["w2"][cols]
             self.w2.append(b)
         self.b2 = _hidden_bias(0.1 * r["b2"])
 
     def layer_norm(self, which):
-        ln = LayerNorm(headroom=HEADROOM["ln"], fused=1, name=f"ln{which}")
-        ln.gamma = 0.1 * self.raw[f"ln{which}_gamma"]
-        ln.beta = 0.1 * self.raw[f"ln{which}_beta"]
-        return ln
+        return sst2.LayerNorm(self.layer, "att" if which == 1 else "out",
+                              0.1 * self.raw[f"ln{which}_gamma"], 0.1 * self.raw[f"ln{which}_beta"],
+                              self.n_tokens, headroom=HEADROOM["ln"], name=f"ln{which}")
 
     def inputs(self):
         """The encoded layer input ``0.1 x``, one slot vector per row block."""
@@ -396,18 +400,9 @@ def _ff1(cols):
         level = ys[0][0].level - 2
         u = ct_pt(ev, f"w1", plans()["ff1"], ys, [[w.w1[c] for c in cols]], 2,
                   ev.dropped(level))
-        u = [ev.add_vector(u[i][k], w.b1[c], "b1")
-             for i in range(ROWS) for k, c in enumerate(cols)]
-        coeffs = chebyshev_fit(gelu, *GELU_RANGES[0], 119)
-        out = {}
-        names = [f"g{i}{c}" for i in range(ROWS) for c in cols]
-        for start in range(0, len(u), ROWS):
-            group = u[start:start + ROWS]
-            x = Value(ev.b.vector([g.handle for g in group]), group[0].scale, group[0].level)
-            y = ev.chebyshev(x, coeffs, -1.0, 1.0, high=True)
-            for n, h in zip(names[start:start + ROWS], ev.b.unvector(y.handle, len(group))):
-                out[n] = Value(h, y.scale, y.level)
-        return out
+        # one ciphertext at a time: the group masks differ per column block
+        return {f"g{i}{c}": w.gelu.emit(ev, ev.add_vector(u[i][k], w.b1[c], "b1"), c)
+                for i in range(ROWS) for k, c in enumerate(cols)}
     return stage
 
 
