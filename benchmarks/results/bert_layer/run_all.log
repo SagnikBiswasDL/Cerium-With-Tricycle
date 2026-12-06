@@ -1,0 +1,51 @@
+NumPy chain and plaintext data: 24.4 s
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 59 milliseconds
+Average Execution Time = 59 milliseconds
+[q] setup 145.3 s; run cold 60.4 ms, warm median 60.0 ms (min 59.8, 2 warmup, 10 timed); vs NumPy program max 2.905e-06 (largest |value| 6.077)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 71 milliseconds
+Average Execution Time = 71 milliseconds
+[k] setup 152.5 s; run cold 71.9 ms, warm median 71.7 ms (min 71.3, 2 warmup, 10 timed); vs NumPy program max 2.931e-05 (largest |value| 8.916)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 39 milliseconds
+Average Execution Time = 39 milliseconds
+[v] setup 86.1 s; run cold 39.7 ms, warm median 39.3 ms (min 39.1, 2 warmup, 10 timed); vs NumPy program max 1.227e-05 (largest |value| 4.881)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 664 milliseconds
+Average Execution Time = 664 milliseconds
+[softmax] setup 99.3 s; run cold 668.9 ms, warm median 664.5 ms (min 664.0, 2 warmup, 10 timed); vs NumPy program max 1.066e-02 (largest |value| 7.666)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 411 milliseconds
+Average Execution Time = 411 milliseconds
+[pv] setup 206.5 s; run cold 413.1 ms, warm median 411.7 ms (min 411.6, 2 warmup, 10 timed); vs NumPy program max 4.533e-02 (largest |value| 6.120)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 162 milliseconds
+Average Execution Time = 162 milliseconds
+[ff1a] setup 189.8 s; run cold 162.5 ms, warm median 162.6 ms (min 162.4, 2 warmup, 10 timed); vs NumPy program max 1.044e-01 (largest |value| 6.990)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 162 milliseconds
+Average Execution Time = 162 milliseconds
+[ff1b] setup 173.8 s; run cold 162.4 ms, warm median 162.7 ms (min 162.3, 2 warmup, 10 timed); vs NumPy program max 1.074e-01 (largest |value| 8.435)
+------------------------------------------------------
+------------------ Completed -------------------------
+Iterations Run = 1
+Total Execution Time = 334 milliseconds
+Average Execution Time = 334 milliseconds
+[ff2] setup 196.6 s; run cold 340.7 ms, warm median 335.1 ms (min 334.8, 2 warmup, 10 timed); vs NumPy program max 8.240e-02 (largest |value| 0.963)
+stage times (warm median, ms): q 60.0, k 71.7, v 39.3, softmax 664.5, pv 411.7, ff1a 162.6, ff1b 162.7, ff2 335.1; total 1907.5 ms
+encrypted layer output vs PyTorch: max 8.244e-01, mean 9.770e-02 (|y| max 9.63)
+------------------------------------------------------

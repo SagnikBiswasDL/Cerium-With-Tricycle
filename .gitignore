@@ -6,3 +6,4 @@ __pycache__/
 .pytest_cache/
 cerium_softmax/inputs/
 calibration/results/*.npz
+data/
