@@ -1,0 +1,225 @@
+% !TEX TS-program = pdflatex
+% Overleaf: blank project; compiler = pdfLaTeX; no extra files.
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage{booktabs,array}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\title{Tricycle on Cerium: SST-2 End to End, Encrypted}
+\subtitle{First full run of 12 layers and the classifier, as of December 7}
+\author{Sagnik Biswas \and Sterling Hsu}
+\date{December 7, 2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{enumerate}\small
+  \item \textbf{New non-linear layers:} calibrated per layer on SST-2, degree 59, with padding masked. All 11 programs compiled on the first try.
+  \item \textbf{Layer 1, encrypted:} 1.97 s, output within 0.11 of PyTorch (mean 0.008). The previous kernels gave 0.82 (mean 0.098).
+  \item \textbf{Full model, encrypted:} 12 layers and the classifier ran as one chain for two sentences, 24.0 s of GPU time each, never decrypted in between.
+  \item \textbf{Not yet accurate:} the error grows to about 2 at layer 3, and layers 10--11 diverge, so the final logits are wrong.
+\end{enumerate}
+\vspace{0.5em}
+\begin{block}{Headline}
+The encrypted pipeline runs end to end at about 2 s per layer, against 3.2--3.4 s for Cerium's own BERT-Base layer. It does not yet produce a correct prediction: two specific stages fail and are isolated.
+\end{block}
+\end{frame}
+
+\begin{frame}{What changed: calibrated non-linear layers}
+\small
+The layer-1-only kernels are replaced by per-layer ones, every polynomial at degree 59.
+\begin{itemize}\small
+  \item \textbf{Softmax:} estimated maximum, $(1+x/256)^{64}$, then two $1/\sqrt{\cdot}$ normalizations. Outputs the probabilities directly.
+  \item \textbf{LayerNorm:} a variance interval per layer; one Newton step on layers 10 and 11.
+  \item \textbf{GELU:} two feature groups per layer, each on its own interval.
+  \item \textbf{Padding:} sentences are padded to 132 tokens; padding rows are zeroed and get no softmax weight.
+  \item \textbf{Bootstraps per layer:} 48 (49 on layers 10--11, 58 on layer 3); 588 per sentence.
+\end{itemize}
+\vspace{0.3em}
+\begin{block}{Without encryption noise (NumPy run of the same programs)}
+Sentences 0--2 of SST-2 validation: every prediction matches PyTorch, logits within 0.06, layer-12 output within 0.12--0.21. 97 tests pass.
+\end{block}
+\end{frame}
+
+\begin{frame}{Layer 1, encrypted on one H100}
+\small
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{center}\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Stage} & \textbf{Boots.} & \textbf{ms} & \textbf{vs NumPy}\\
+\midrule
+Q & 0 & 59.6 & $2.5\times10^{-6}$\\
+K + reshape & 0 & 71.3 & $1.4\times10^{-5}$\\
+V + reshape & 0 & 39.2 & $4.4\times10^{-6}$\\
+Softmax & 30 & 804.5 & $6.3\times10^{-4}$\\
+Softmax $\times$ V, LayerNorm 1 & 9 & 303.2 & $6.6\times10^{-3}$\\
+FF1 + GELU, half 1 & 0 & 166.3 & $1.5\times10^{-2}$\\
+FF1 + GELU, half 2 & 0 & 166.2 & $1.9\times10^{-2}$\\
+FF2, LayerNorm 2 & 9 & 360.5 & $1.1\times10^{-2}$\\
+\midrule
+\textbf{Layer} & \textbf{48} & \textbf{1970.7} & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{center}\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & \textbf{Old kernels} & \textbf{New}\\
+\midrule
+Time & 1908 ms & 1971 ms\\
+Bootstraps & 46 & 48\\
+Max error & 0.82 & 0.11\\
+Mean error & 0.098 & 0.008\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}\footnotesize
+  \item Error is against PyTorch's layer output.
+  \item The noise-free run reaches 0.008 max, so nearly all of the 0.11 is encryption noise.
+  \item The softmax itself is accurate; the error appears from softmax $\times$ V onwards.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{0.3em}
+{\footnotesize ``Boots.'' is bootstraps; ``vs NumPy'' is the max error against the noise-free run of the same program. Warm median of 5 runs. Sentence 0 (12 real tokens, padded to 132); the old run used a 128-token text without padding.}
+\end{frame}
+
+\begin{frame}{The full model as one encrypted chain}
+\small
+\begin{itemize}\small
+  \item The input is encrypted once. Each of the 8 stages of each layer runs on the previous stages' ciphertexts, then the classifier head: \textbf{97 programs per sentence}, nothing decrypted in between.
+  \item Only 11 programs are compiled (8 stages, 2 variants, the head), 24--90 s each. Weights are runtime inputs.
+\end{itemize}
+\begin{center}\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Per sentence, one H100 80 GB} & \\
+\midrule
+Layers 1, 2, 4--9, 12 & 1.97 s each\\
+Layer 3 (longer softmax, 58 bootstraps) & 2.24 s\\
+Layers 10--11 (Newton step in LayerNorm 2) & 1.99 s each\\
+Classifier head & 0.02 s\\
+\midrule
+\textbf{GPU time, 12 layers and head} & \textbf{24.0 s}\\
+Key and plaintext generation (setup, not counted above) & 3.5--3.8 hours\\
+\bottomrule
+\end{tabular}
+\end{center}
+{\footnotesize For comparison, Cerium's own BERT-Base layer measured 3.2--3.4 s on the same GPU type. Each stage timed once after one cold run.}
+\end{frame}
+
+\begin{frame}{Accuracy: where the encrypted run departs from PyTorch}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{tikzpicture}
+\begin{semilogyaxis}[
+  width=\linewidth, height=5.6cm,
+  xlabel={Layer},
+  ylabel={Max error of layer output vs PyTorch},
+  xtick={1,2,...,12}, ymin=1e-3, ymax=1e11,
+  legend pos=north west, legend style={font=\scriptsize},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize},
+  grid=major]
+\addplot[mark=*, blue, thick] coordinates {(1,0.1226) (2,0.2304) (3,1.827) (4,1.810) (5,1.987) (6,1.728) (7,1.590) (8,1.347) (9,3.174) (10,285700) (11,315300) (12,249100)};
+\addlegendentry{Encrypted, sentence 0}
+\addplot[mark=square*, red, thick] coordinates {(1,0.0965) (2,0.1549) (3,1.832) (4,1.329) (5,1.777) (6,2.560) (7,1.627) (8,1.215) (9,1.571) (10,4.266) (11,392700) (12,257600)};
+\addlegendentry{Encrypted, sentence 1}
+\addplot[mark=triangle*, black, dashed, thick] coordinates {(1,0.0083) (2,0.0165) (3,0.0825) (4,0.0784) (5,0.0899) (6,0.1359) (7,0.1341) (8,0.1068) (9,0.0665) (10,0.2088) (11,0.1502) (12,0.1230)};
+\addlegendentry{No noise (NumPy), sentence 0}
+\end{semilogyaxis}
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{itemize}\small
+  \item \textbf{Layers 1--2:} 0.10--0.23, about ten times the noise-free error.
+  \item \textbf{Layer 3:} jumps to 1.8 on both sentences and stays between 1.2 and 3.2 through layer 9.
+  \item \textbf{Layers 10--11:} values of about $10^{5}$. Sentence 0 diverges in layer 10, sentence 1 in layer 11.
+  \item \textbf{Logits:} about $10^{10}$ for both sentences, so there is no valid encrypted prediction yet.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The two failures, isolated on single layers}
+\small
+Each layer run alone on PyTorch's own input, so no error is inherited from earlier layers:
+\begin{center}\footnotesize
+\begin{tabular}{@{}llrll@{}}
+\toprule
+\textbf{Layer} & \textbf{Program variant} & \textbf{Time} & \textbf{Encrypted vs PyTorch} & \textbf{NumPy vs PyTorch}\\
+\midrule
+1 & standard & 1971 ms & 0.11 max, 0.008 mean & 0.008 max\\
+3 & two-root softmax & 2236 ms & 1.84 max, 0.108 mean & 0.083 max\\
+10 & Newton step in LayerNorm 2 & 1990 ms & diverged ($4.7\times10^{5}$) & 0.21 max\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}\small
+  \item \textbf{Layer 3:} the softmax variant itself is accurate ($8.7\times10^{-4}$ vs NumPy). The error appears in the feed-forward block: 0.19 after GELU (values up to 54) and 0.18 after FF2 and LayerNorm 2, on an output stored at one tenth scale.
+  \item \textbf{Layer 10:} no stage is off by more than 1\% of its largest value until the last. FF2 with the Newton-step LayerNorm is then off by $4.7\times10^{4}$, on clean input. In the chain, the same stage diverges in layer 11 of sentence 1 but not in its layer 10.
+  \item \textbf{Sentence 0, layer 10:} diverges one stage earlier, in softmax $\times$ V and LayerNorm 1, on inputs already off by 0.6--2.
+  \item The cause of neither failure is identified yet.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A lead: bootstrap headroom}
+\small
+Each bootstrap input is scaled down by $2^{k}$; noise grows with $k$. Largest input at each site, from the noise-free run of all 12 layers on three sentences:
+\begin{center}\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Bootstrap site} & \textbf{$k$} & \textbf{Largest input} & \textbf{Input / $2^{k}$}\\
+\midrule
+LayerNorm variance & 5 & 1.0 & $3.1\times10^{-2}$\\
+Softmax row sums, numerators, inverses & 8 & 4.9 & $1.9\times10^{-2}$\\
+FF2 product & 12 & 95.6 (layer 11); 1.2 (layer 1) & $2.3\times10^{-2}$\\
+LayerNorm 2 output and Newton step & 9 & 10.5 (layers 10--11); 1.5 (others) & $2.1\times10^{-2}$\\
+\midrule
+Softmax exponentials & 9 & 1.08 & $2.1\times10^{-3}$\\
+Softmax factor (layer 3) & 11 & 7.3 & $3.6\times10^{-3}$\\
+Softmax $\times$ V product & 11 & 3.0 & $1.5\times10^{-3}$\\
+LayerNorm 1 output & 12 & 10.3 & $2.5\times10^{-3}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}\small
+  \item The last four sites use about a tenth of the range the others do: 3--4 bits of headroom to give back.
+  \item The FF2 product needs $k=12$ only on layers 10--11; one setting is used for all 12 layers.
+  \item Not yet tested on the GPU, and it does not explain the layer 10 divergence.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Status and next steps}
+\small
+\begin{block}{Done}
+\begin{itemize}\small
+  \item The calibrated non-linear layers compile and run on Cerium; layer 1 is within 0.11 of PyTorch at 1.97 s.
+  \item SST-2 runs encrypted end to end: 97 chained programs, 24.0 s of GPU time per sentence.
+\end{itemize}
+\end{block}
+\begin{block}{Next}
+\begin{itemize}\small
+  \item Find why FF2 with the Newton step diverges on layer 10 (reproduces in a 20-minute single-layer run).
+  \item Find the feed-forward error on layer 3.
+  \item Sweep the four over-generous headrooms on layer 1; make the FF2 headroom per layer.
+  \item Rerun end to end and check the encrypted prediction against PyTorch.
+  \item Cut setup time: 3.5--3.8 hours per sentence is key and plaintext generation.
+\end{itemize}
+\end{block}
+\end{frame}
+
+\end{document}
