@@ -30,7 +30,7 @@
 \end{enumerate}
 \vspace{0.5em}
 \begin{block}{Headline}
-The encrypted pipeline runs end to end at about 2 s per layer, against 3.2--3.4 s for Cerium's own BERT-Base layer. It does not yet produce a correct prediction: two specific stages fail and are isolated.
+The encrypted pipeline runs end to end in 24 s of GPU time per sentence, against 37.9 s for Cerium's own BERT-Base. It does not yet produce a correct prediction: two specific stages fail and are isolated.
 \end{block}
 \end{frame}
 
@@ -118,7 +118,30 @@ Key and plaintext generation (setup, not counted above) & 3.5--3.8 hours\\
 \bottomrule
 \end{tabular}
 \end{center}
-{\footnotesize For comparison, Cerium's own BERT-Base layer measured 3.2--3.4 s on the same GPU type. Each stage timed once after one cold run.}
+{\footnotesize Each stage timed once after one cold run. Cerium's own BERT-Base takes 37.9 s per sentence on the same GPU type; next slide.}
+\end{frame}
+
+\begin{frame}{Against Cerium's own BERT-Base}
+\small
+Cerium's benchmark is an encrypted BERT-Base, fine-tuned on RTE, with its own packing and its own softmax, GELU and LayerNorm. Five sentences, one H100.
+\begin{center}\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+& \textbf{Cerium BERT-Base} & \textbf{This run}\\
+\midrule
+GPU time per sentence & 37.9 s & 24.0 s\\
+Per encoder block & 3.2 s & 2.0 s\\
+Sentences & RTE, 5 & SST-2, 2\\
+Outcome & 4 / 5 correct & logits $\sim 10^{10}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}\small
+  \item About 1.6$\times$ less GPU time. Both figures exclude key and plaintext generation.
+  \item Cerium's 37.9 s is the mean of five sentences (37.92--37.97 s). This run is one timed pass after one cold run, on a later H100.
+  \item The models differ: RTE versus SST-2, different packing, different polynomials. The speed comparison stands; the accuracy comparison does not.
+  \item A matched benchmark is one task on one machine, after the layer 3 and layer 10--11 failures are fixed.
+\end{itemize}
 \end{frame}
 
 \begin{frame}{Accuracy: where the encrypted run departs from PyTorch}
@@ -217,6 +240,7 @@ LayerNorm 1 output & 12 & 10.3 & $2.5\times10^{-3}$\\
   \item Find the feed-forward error on layer 3.
   \item Sweep the four over-generous headrooms on layer 1; make the FF2 headroom per layer.
   \item Rerun end to end and check the encrypted prediction against PyTorch.
+  \item Then benchmark on one task and one machine against Cerium's BERT-Base.
   \item Cut setup time: 3.5--3.8 hours per sentence is key and plaintext generation.
 \end{itemize}
 \end{block}
